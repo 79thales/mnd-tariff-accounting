@@ -21,6 +21,16 @@
   the MND integration and open its HACS repository, with installation and
   restart prerequisites. The existing alpha tag and installer are unchanged.
 
+## 1.0.3 – 2026-11-28
+
+### Čeština
+
+- Validační sada pro HA 2026.11.3 používá oficiální pytest-homeassistant se shodnou verzí core.
+
+### English
+
+- Validation for HA 2026.11.3 uses the official pytest-homeassistant package at the matching core version.
+
 ## 1.0.2 — asynchronní načítání časového pásma
 
 ### Čeština
