@@ -84,4 +84,4 @@ jobs:
           subprocess.check_call([sys.executable, '-m', 'pip', 'install', *manifest['requirements']])
           PY
       - run: python -m pip check
-      - run: pytest tests_homeassistant -q --cov=custom_components.mnd_tariff_accounting --cov-report=term-missing
+      - run: pytest ${{ matrix.test_plugin_package == 'pytest-homeassistant' && '-p no:respx' || '' }} tests_homeassistant -q --cov=custom_components.mnd_tariff_accounting --cov-report=term-missing
