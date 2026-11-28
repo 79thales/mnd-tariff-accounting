@@ -58,9 +58,11 @@ jobs:
           # První přesná dvojice HA/plugin v řadě podporující místní brand assets.
           - homeassistant: '2026.3.1'
             test_plugin: '0.13.317'
+            test_plugin_package: pytest-homeassistant-custom-component
             python: '3.14'
           - homeassistant: ${{ fromJSON(needs.resolve.outputs.environment).homeassistant }}
             test_plugin: ${{ fromJSON(needs.resolve.outputs.environment).test_plugin }}
+            test_plugin_package: ${{ fromJSON(needs.resolve.outputs.environment).test_plugin_package }}
             python: ${{ fromJSON(needs.resolve.outputs.environment).python }}
     steps:
       - uses: actions/checkout@v7
@@ -71,7 +73,7 @@ jobs:
         with:
           python-version: ${{ matrix.python }}
       - name: Instalovat přesnou testovanou dvojici
-        run: python -m pip install homeassistant==${{ matrix.homeassistant }} pytest-homeassistant-custom-component==${{ matrix.test_plugin }} pytest-cov pypdf==6.19.0
+        run: python -m pip install homeassistant==${{ matrix.homeassistant }} "${{ matrix.test_plugin_package }}==${{ matrix.test_plugin }}" pytest-cov pypdf==6.19.0
       - name: Instalovat odpovídající frontend HA
         run: |
           python - <<'PY'
@@ -81,4 +83,5 @@ jobs:
           manifest = json.loads(Path(frontend.__file__).with_name('manifest.json').read_text())
           subprocess.check_call([sys.executable, '-m', 'pip', 'install', *manifest['requirements']])
           PY
+      - run: python -m pip check
       - run: pytest tests_homeassistant -q --cov=custom_components.mnd_tariff_accounting --cov-report=term-missing

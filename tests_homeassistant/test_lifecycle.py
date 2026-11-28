@@ -14,7 +14,13 @@ from homeassistant.data_entry_flow import FlowResultType
 from homeassistant.exceptions import HomeAssistantError
 from homeassistant.helpers.storage import Store
 from homeassistant.util.file import WriteError
-from pytest_homeassistant_custom_component.common import MockConfigEntry
+# Každá verze HA používá vlastní plugin, ale oba poskytují stejnou testovací položku.
+try:
+    from pytest_homeassistant.common import MockConfigEntry
+except ModuleNotFoundError as error:
+    if error.name != "pytest_homeassistant":
+        raise
+    from pytest_homeassistant_custom_component.common import MockConfigEntry
 
 from custom_components.mnd_tariff_accounting.const import DOMAIN
 from custom_components.mnd_tariff_accounting.core.common import DataError
