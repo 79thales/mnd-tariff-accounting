@@ -12,6 +12,7 @@ from homeassistant.core import Context
 from homeassistant.exceptions import HomeAssistantError
 from homeassistant.helpers import entity_registry as er
 from homeassistant.setup import async_setup_component
+
 # Každá verze HA používá vlastní plugin, ale oba poskytují stejnou testovací položku.
 try:
     from pytest_homeassistant.common import MockConfigEntry

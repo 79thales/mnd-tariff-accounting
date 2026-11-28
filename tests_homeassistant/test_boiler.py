@@ -11,6 +11,7 @@ from unittest.mock import AsyncMock, patch
 
 import pytest
 from homeassistant.helpers import entity_registry as er
+
 # Každá verze HA používá vlastní plugin, ale oba poskytují stejnou testovací položku.
 try:
     from pytest_homeassistant.common import MockConfigEntry

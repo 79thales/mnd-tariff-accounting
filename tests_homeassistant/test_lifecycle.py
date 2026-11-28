@@ -14,6 +14,7 @@ from homeassistant.data_entry_flow import FlowResultType
 from homeassistant.exceptions import HomeAssistantError
 from homeassistant.helpers.storage import Store
 from homeassistant.util.file import WriteError
+
 # Každá verze HA používá vlastní plugin, ale oba poskytují stejnou testovací položku.
 try:
     from pytest_homeassistant.common import MockConfigEntry
