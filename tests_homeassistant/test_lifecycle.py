@@ -12,9 +12,17 @@ import pytest
 from homeassistant.core import CoreState
 from homeassistant.data_entry_flow import FlowResultType
 from homeassistant.exceptions import HomeAssistantError
+from homeassistant.helpers import storage as ha_storage
 from homeassistant.helpers.storage import Store
 from homeassistant.util.file import WriteError
-from pytest_homeassistant_custom_component.common import MockConfigEntry
+
+# Každá verze HA používá vlastní plugin, ale oba poskytují stejnou testovací položku.
+try:
+    from pytest_homeassistant.common import MockConfigEntry
+except ModuleNotFoundError as error:
+    if error.name != "pytest_homeassistant":
+        raise
+    from pytest_homeassistant_custom_component.common import MockConfigEntry
 
 from custom_components.mnd_tariff_accounting.const import DOMAIN
 from custom_components.mnd_tariff_accounting.core.common import DataError
@@ -24,6 +32,7 @@ PLACE = "27ZG000Z0000000X"
 # Uloženo před aktivací fixture mock_storage, abychom samostatně ověřili
 # i skutečný atomický zápis na disk, nikoli pouze paměťové úložiště pluginu.
 _REAL_STORE_WRITE = Store._async_write_data
+_REAL_FILE_STORE_IO = getattr(ha_storage, "_FileStoreIO", None)
 
 
 def entry():
@@ -210,11 +219,17 @@ async def test_real_atomic_store_writes_disk_and_propagates_failure(hass, tmp_pa
     )
     target = tmp_path / "archive.json"
     store.path = str(target)
+    # Nový plugin nahrazuje I/O adaptérem v paměti. Pro tento jediný Store
+    # vrať skutečný diskový adaptér a ostatní fixtures ponech izolované.
+    writer, write_method = store, "_write_prepared_data"
+    if _REAL_FILE_STORE_IO is not None:
+        store._io = _REAL_FILE_STORE_IO(hass, store.key, str(target), True, True)
+        writer, write_method = store._io, "async_write"
     with patch.object(Store, "_async_write_data", _REAL_STORE_WRITE):
         await store.async_save({"revision": 1})
         assert json.loads(target.read_text())["data"] == {"revision": 1}
         with patch.object(
-            store, "_write_prepared_data", side_effect=WriteError("synthetic full disk")
+            writer, write_method, side_effect=WriteError("synthetic full disk")
         ):
             with pytest.raises(HomeAssistantError, match="mnd_archive_write_failed"):
                 await store.async_save({"revision": 2})
