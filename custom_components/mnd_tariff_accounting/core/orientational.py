@@ -15,19 +15,39 @@ def _points(place, place_id, segment, today):
     Opakované shodné dokladové řádky jsou jeden bod, odhad MND není měření.
     Různé hodnoty téhož dne zůstanou bariérou, nikoli náhodně zvoleným bodem.
     """
-    grouped = {}
+    grouped, manual = {}, {}
     for row in active_readings([Reading.parse(r) for r in place.get("readings", [])]):
-        if row.place != place_id or row.segment != segment or row.source != "mnd":
+        if row.place != place_id or row.segment != segment:
             continue
         if row.estimated or row.date > today:
             continue
-        grouped.setdefault(row.date, []).append(row)
+        if row.source == "mnd":
+            grouped.setdefault(row.date, []).append(row)
+        elif row.source == "manual" and row.observed_at:
+            manual.setdefault(row.date, []).append(row)
     result = []
     for date, rows in sorted(grouped.items()):
         identities = {(r.meter, r.value) for r in rows}
         physical = all("odeč" in r.method.lower() for r in rows)
-        result.append({"date": date, "meter": rows[0].meter, "value": rows[0].value,
-                       "valid": len(identities) == 1 and physical})
+        meter, value = rows[0].meter, rows[0].value
+        # Ruční čas je samostatný důkaz. Převzít jej lze jen u stejné
+        # hodnoty téhož plynoměru a segmentu, aniž bychom měnili originál MND.
+        matching = [r for r in manual.get(date, []) if r.meter == meter]
+        times = {r.observed_at for r in rows if r.observed_at}
+        times.update(r.observed_at for r in matching if r.value == value)
+        conflict = bool(matching and not any(r.value == value for r in matching))
+        result.append(
+            {
+                "date": date,
+                "meter": meter,
+                "value": value,
+                "valid": len(identities) == 1 and physical,
+                "observed_at": next(iter(times)) if len(times) == 1 and not conflict else None,
+                "anchor_reason": "reading_value_conflict"
+                if conflict
+                else "reading_time_unverified",
+            }
+        )
     return result
 
 
@@ -58,16 +78,27 @@ def _season(profile, points, meter, today, end):
         amount = (b["value"] - a["value"]) / Decimal(count)
         dates = [a["date"] + timedelta(days=i) for i in range(count + 1)]
         rows = [profile.get(date) for date in dates]
-        if all(row and row.get("complete") is True and not row.get("estimated")
-               and row.get("m3") is not None for row in rows):
+        if all(
+            row
+            and row.get("complete") is True
+            and not row.get("estimated")
+            and row.get("m3") is not None
+            for row in rows
+        ):
             values = [decimal(row["m3"], nonnegative=True) for row in rows]
             minimum = sum(values[1:-1], Decimal(0))
             maximum = sum(values, Decimal(0))
             measured = b["value"] - a["value"]
             if measured < minimum - Decimal(2) or measured > maximum + Decimal(2):
-                conflicts.append({"from": a["date"], "to": b["date"],
-                                  "mnd_m3": measured, "ha_min_m3": minimum,
-                                  "ha_max_m3": maximum})
+                conflicts.append(
+                    {
+                        "from": a["date"],
+                        "to": b["date"],
+                        "mnd_m3": measured,
+                        "ha_min_m3": minimum,
+                        "ha_max_m3": maximum,
+                    }
+                )
                 prefer_mnd.update(dates[:-1])
         for offset in range(count):
             date = a["date"] + timedelta(days=offset)
@@ -79,7 +110,12 @@ def _season(profile, points, meter, today, end):
         row = profile.get(date)
         if date in prefer_mnd and date in interpolated:
             selected[date] = (interpolated[date], "mnd_estimate")
-        elif row and row.get("complete") is True and not row.get("estimated") and row.get("m3") is not None:
+        elif (
+            row
+            and row.get("complete") is True
+            and not row.get("estimated")
+            and row.get("m3") is not None
+        ):
             selected[date] = (decimal(row["m3"], nonnegative=True), "ha")
         elif date in interpolated:
             selected[date] = (interpolated[date], "mnd_estimate")
@@ -88,11 +124,18 @@ def _season(profile, points, meter, today, end):
     for month in needed:
         rows = [item for date, item in selected.items() if date.month == month]
         if len(rows) < 7:
-            return None, {"missing_months": sorted(m for m in needed if sum(d.month == m for d in selected) < 7)}
+            return None, {
+                "missing_months": sorted(
+                    m for m in needed if sum(d.month == m for d in selected) < 7
+                )
+            }
         months[month] = sum((v for v, _ in rows), Decimal(0)) / Decimal(len(rows))
-    return months, {"sample_days": len(selected), "interpolated_days": sum(s == "mnd_estimate" for _, s in selected.values()),
-                    "history_conflicts": conflicts,
-                    "month_days": {str(m): sum(d.month == m for d in selected) for m in sorted(needed)}}
+    return months, {
+        "sample_days": len(selected),
+        "interpolated_days": sum(s == "mnd_estimate" for _, s in selected.values()),
+        "history_conflicts": conflicts,
+        "month_days": {str(m): sum(d.month == m for d in selected) for m in sorted(needed)},
+    }
 
 
 def _live_tail(place, cutoff, now, zone):
@@ -103,8 +146,11 @@ def _live_tail(place, cutoff, now, zone):
     """
     settings = place["settings"]
     source, segment = settings.get("source_registry_id"), settings.get("segment")
-    samples = [s for s in place.get("samples", []) if s.get("entity") == source
-               and s.get("segment") == segment and instant(s["at"]) <= now]
+    samples = [
+        s
+        for s in place.get("samples", [])
+        if s.get("entity") == source and s.get("segment") == segment and instant(s["at"]) <= now
+    ]
     before = [instant(s["at"]) for s in samples if instant(s["at"]) <= cutoff]
     if not before:
         return Decimal(0), cutoff, "baseline_missing"
@@ -115,8 +161,9 @@ def _live_tail(place, cutoff, now, zone):
     if cutoff - earliest > timedelta(hours=1):
         return Decimal(0), cutoff, "baseline_missing"
     try:
-        ordered = validate_samples([s for s in samples if instant(s["at"]) >= earliest],
-                                   entity=source, segment=segment)
+        ordered = validate_samples(
+            [s for s in samples if instant(s["at"]) >= earliest], entity=source, segment=segment
+        )
         if not ordered or ordered[0]["value"] is None:
             return Decimal(0), cutoff, "baseline_missing"
         previous = ordered[0]["value"]
@@ -135,6 +182,75 @@ def _live_tail(place, cutoff, now, zone):
         return last["value"] - ordered[0]["value"], last["at"], "current"
     except DataError:
         return Decimal(0), cutoff, "sensor_gap"
+
+
+def reading_increment_comparison(place_id, place, now, zone):
+    """Dva poslední fyzické stavy porovná s m³ ze stejného segmentu HA.
+
+    Bez prokázaného času či návaznosti zahrne hraniční dny jen do mezí.
+    Neúplný koncový den dovolí spodní mez před doloženým časem odečtu.
+    Vypočtenou odchylku vztahujeme k fyzickému přírůstku, nikoli stavu čítače.
+    """
+    segment = place["settings"].get("segment")
+    if not segment:
+        return None
+    today = local_day(now, zone)
+    points = _points(place, place_id, segment, today)
+    if len(points) < 2:
+        return None
+    first, last = points[-2:]
+    if not (first["valid"] and last["valid"] and first["meter"] == last["meter"]):
+        return None
+    physical = last["value"] - first["value"]
+    if physical < 0 or last["date"] - first["date"] > timedelta(days=366):
+        return None
+    result = {
+        "from": first["date"],
+        "to": last["date"],
+        "from_at": first["observed_at"],
+        "to_at": last["observed_at"],
+        "physical_m3": physical,
+        "quality": "incomplete",
+    }
+    profile = selected_profile(place)
+
+    def full(date):
+        row = profile.get(date, {})
+        if row.get("complete") and not row.get("estimated"):
+            return decimal(row.get("m3"), optional=True, nonnegative=True)
+        return None
+
+    days = (last["date"] - first["date"]).days
+    interior = [full(first["date"] + timedelta(days=i)) for i in range(1, days)]
+    if any(v is None for v in interior):
+        return result
+    lower = sum(interior, Decimal(0))
+    first_day, last_day = full(first["date"]), full(last["date"])
+    upper = lower + first_day + last_day if first_day is not None and last_day is not None else None
+    tail = profile.get(last["date"], {})
+    observed_at = last["observed_at"]
+    if (
+        observed_at
+        and tail.get("observed_to")
+        and tail.get("known_m3") is not None
+        and not tail.get("estimated")
+        and instant(tail["observed_to"]) <= min(now, observed_at)
+    ):
+        lower += decimal(tail["known_m3"], nonnegative=True)
+    difference = lower - physical
+    upper_difference = upper - physical if upper is not None else None
+    result.update(
+        quality="bounded" if upper is not None else "lower_bound",
+        ha_min_m3=lower,
+        ha_max_m3=upper,
+        difference_min_m3=difference,
+        difference_max_m3=upper_difference,
+        difference_min_percent=difference * 100 / physical if physical else None,
+        difference_max_percent=upper_difference * 100 / physical
+        if physical and upper_difference is not None
+        else None,
+    )
+    return result
 
 
 def orientational_view(place_id, place, billing, now, zone, linked):
@@ -159,9 +275,17 @@ def orientational_view(place_id, place, billing, now, zone, linked):
         return None
     first = max(starts, key=lambda p: p["date"])
     earlier = [p for p in points if p["valid"] and first["date"] < p["date"] < today]
-    if not earlier:
+    newest = next((p for p in points if p["date"] == today), None)
+    use_today = bool(
+        newest
+        and newest["valid"]
+        and newest["observed_at"]
+        and newest["observed_at"] <= now
+        and local_day(newest["observed_at"], zone) == today
+    )
+    last = newest if use_today else (earlier[-1] if earlier else None)
+    if last is None:
         return None
-    last = max(earlier, key=lambda p: p["date"])
     between = [p for p in points if first["date"] <= p["date"] <= last["date"]]
     if any(not p["valid"] or p["meter"] != first["meter"] for p in between):
         return None
@@ -171,44 +295,66 @@ def orientational_view(place_id, place, billing, now, zone, linked):
     cursor = last["date"] + timedelta(days=1)
     while cursor < today:
         row = profile.get(cursor)
-        if not row or row.get("complete") is not True or row.get("estimated") or row.get("m3") is None:
+        if (
+            not row
+            or row.get("complete") is not True
+            or row.get("estimated")
+            or row.get("m3") is None
+        ):
             return None
         actual += decimal(row["m3"], nonnegative=True)
         cursor += timedelta(days=1)
-    current = profile.get(today)
-    if not current or current.get("known_m3") is None or not current.get("observed_to"):
-        return None
-    cutoff = instant(current["observed_to"])
     left = instant(datetime.combine(today, time.min, tzinfo=ZoneInfo(zone)))
     right = instant(datetime.combine(today + timedelta(days=1), time.min, tzinfo=ZoneInfo(zone)))
-    seconds = (cutoff - left).total_seconds()
-    if not 0 < seconds <= (right - left).total_seconds() or cutoff > now:
-        return None
-    if seconds % 3600 or current.get("known_hours") != int(seconds / 3600) or current.get("reasons"):
-        return None
-    actual += decimal(current["known_m3"], nonnegative=True)
+    if use_today:
+        # Fyzický stav platí přímo v doloženém čase. Hodinovou sumarizaci
+        # dne nepřičítáme; pokoušíme se jen o spojitý přírůstek po kotvě.
+        cutoff = last["observed_at"]
+    else:
+        current = profile.get(today)
+        if not current or current.get("known_m3") is None or not current.get("observed_to"):
+            return None
+        cutoff = instant(current["observed_to"])
+        seconds = (cutoff - left).total_seconds()
+        if not 0 < seconds <= (right - left).total_seconds() or cutoff > now:
+            return None
+        if (
+            seconds % 3600
+            or current.get("known_hours") != int(seconds / 3600)
+            or current.get("reasons")
+        ):
+            return None
+        actual += decimal(current["known_m3"], nonnegative=True)
     tail, measured_at, live_status = _live_tail(place, cutoff, now, zone)
     actual += tail
     averages, coverage = _season(profile, points, first["meter"], today, end)
     if averages is None:
         return None
-    fraction = Decimal(str((right - measured_at).total_seconds())) / Decimal(str((right - left).total_seconds()))
-    future = averages[today.month] * fraction + sum(
-        (averages[(today + timedelta(days=i)).month] for i in range(1, (end - today).days)), Decimal(0)
+    fraction = Decimal(str((right - measured_at).total_seconds())) / Decimal(
+        str((right - left).total_seconds())
     )
-    conversions = [c for c in place.get("conversions", [])
-                   if day(c["from"]) < end and start < day(c["to"])]
-    if len(conversions) > 1 or (conversions and not (
-        day(conversions[0]["from"]) <= start and end <= day(conversions[0]["to"])
-    )):
+    future = averages[today.month] * fraction + sum(
+        (averages[(today + timedelta(days=i)).month] for i in range(1, (end - today).days)),
+        Decimal(0),
+    )
+    conversions = [
+        c for c in place.get("conversions", []) if day(c["from"]) < end and start < day(c["to"])
+    ]
+    if len(conversions) > 1 or (
+        conversions
+        and not (day(conversions[0]["from"]) <= start and end <= day(conversions[0]["to"]))
+    ):
         return None
     if conversions:
         factor = decimal(conversions[0].get("kwh_per_m3"), nonnegative=True)
         estimated_factor = bool(conversions[0].get("estimated"))
         factor_source = "configured"
     else:
-        invoices = [i for i in place.get("invoice_evidence", []) if i.get("verified")
-                    and i.get("kwh_per_m3") is not None and day(i["to"]) <= today]
+        invoices = [
+            i
+            for i in place.get("invoice_evidence", [])
+            if i.get("verified") and i.get("kwh_per_m3") is not None and day(i["to"]) <= today
+        ]
         if not invoices:
             return None
         factor = decimal(max(invoices, key=lambda i: day(i["to"]))["kwh_per_m3"], nonnegative=True)
@@ -227,11 +373,28 @@ def orientational_view(place_id, place, billing, now, zone, linked):
     result = own_outcome_from_energy(place, start, end, today, actual_mwh, future_mwh, today)
     if result["balance_czk"] is None or result["confirmed_invoice"]:
         return None
-    return {**result, "status": "estimated", "reason": None, "period_from": start,
-            "period_to": end, "calculated_at": now, "measured_at": measured_at,
-            "actual_m3": actual, "future_m3": future, "total_m3": actual + future,
-            "method": "mnd_daily_anchor_ha_seasonal_interpolated_v1",
-            "mnd_anchor_from": first["date"], "mnd_anchor_to": last["date"],
-            "boundary_estimated": True, "history_source_assumed": not linked,
-            "conversion_estimated": estimated_factor, "conversion_source": factor_source,
-            "intraday_estimated": True, "live_status": live_status, **coverage}
+    return {
+        **result,
+        "status": "estimated",
+        "reason": None,
+        "period_from": start,
+        "period_to": end,
+        "calculated_at": now,
+        "measured_at": measured_at,
+        "actual_m3": actual,
+        "future_m3": future,
+        "total_m3": actual + future,
+        "method": "mnd_daily_anchor_ha_seasonal_interpolated_v1",
+        "mnd_anchor_from": first["date"],
+        "mnd_anchor_to": last["date"],
+        "mnd_anchor_at": last["observed_at"] if use_today else None,
+        "new_reading_pending": newest["anchor_reason"] if newest and not use_today else None,
+        "measured_basis": "physical_anchor" if use_today and measured_at == cutoff else "ha",
+        "boundary_estimated": True,
+        "history_source_assumed": not linked,
+        "conversion_estimated": estimated_factor,
+        "conversion_source": factor_source,
+        "intraday_estimated": True,
+        "live_status": live_status,
+        **coverage,
+    }

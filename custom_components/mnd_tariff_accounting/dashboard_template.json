@@ -61,7 +61,7 @@
                   "path": "/lovelace/{{PATH}}-historie"
                 }
               ],
-              "layout_version": 8,
+              "layout_version": 9,
               "billing_mode": "supplier",
               "editor_url": "{{EDITOR_URL}}"
             }
@@ -133,7 +133,7 @@
                   "path": "/lovelace/{{PATH}}-historie"
                 }
               ],
-              "layout_version": 8,
+              "layout_version": 9,
               "billing_mode": "supplier",
               "editor_url": "{{EDITOR_URL}}"
             }
@@ -204,7 +204,7 @@
                   "path": "/lovelace/{{PATH}}-historie"
                 }
               ],
-              "layout_version": 8,
+              "layout_version": 9,
               "billing_mode": "supplier",
               "editor_url": "{{EDITOR_URL}}"
             }
@@ -275,7 +275,7 @@
                   "path": "/lovelace/{{PATH}}-historie"
                 }
               ],
-              "layout_version": 8,
+              "layout_version": 9,
               "billing_mode": "supplier",
               "editor_url": "{{EDITOR_URL}}"
             }
@@ -346,7 +346,7 @@
                   "path": "/lovelace/{{PATH}}-historie"
                 }
               ],
-              "layout_version": 8,
+              "layout_version": 9,
               "admin_link": true,
               "billing_mode": "supplier",
               "editor_url": "{{EDITOR_URL}}"
@@ -418,7 +418,7 @@
                   "path": "/lovelace/{{PATH}}-historie"
                 }
               ],
-              "layout_version": 8,
+              "layout_version": 9,
               "billing_mode": "supplier",
               "editor_url": "{{EDITOR_URL}}"
             }

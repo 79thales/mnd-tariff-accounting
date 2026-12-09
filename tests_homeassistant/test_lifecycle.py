@@ -5,7 +5,9 @@ neinstaluje integraci do provozního HA. Používá standardní HA fixtures;
 samostatný test obejde mock_storage a ověří skutečný zápis v dočasné složce.
 """
 
+import asyncio
 import json
+from datetime import timedelta
 from unittest.mock import AsyncMock, patch
 
 import pytest
@@ -24,7 +26,7 @@ except ModuleNotFoundError as error:
         raise
     from pytest_homeassistant_custom_component.common import MockConfigEntry
 
-from custom_components.mnd_tariff_accounting.const import DOMAIN
+from custom_components.mnd_tariff_accounting.const import DOMAIN, POLL_HOURS
 from custom_components.mnd_tariff_accounting.core.common import DataError
 from custom_components.mnd_tariff_accounting.storage import ConfirmedStore
 
@@ -46,6 +48,46 @@ def entry():
             "places": [{"id": PLACE, "name": "Synthetic"}],
         },
     )
+
+
+async def test_cloud_timer_is_independent_and_manual_refresh_joins(hass):
+    from custom_components.mnd_tariff_accounting.coordinator import MndCoordinator
+
+    configured = MockConfigEntry(domain=DOMAIN, data={"mode": "cloud", "account_id": "case"})
+    configured.add_to_hass(hass)
+    coordinator = MndCoordinator(hass, configured)
+    gate = asyncio.Event()
+    started = asyncio.Event()
+
+    async def cloud():
+        started.set()
+        await gate.wait()
+
+    with (
+        patch.object(coordinator, "_collect_cloud_data", side_effect=cloud) as collect,
+        patch.object(coordinator, "_evaluate", new_callable=AsyncMock, return_value={}),
+        patch(
+            "custom_components.mnd_tariff_accounting.coordinator.async_track_time_interval"
+        ) as timer,
+    ):
+        with patch.object(configured.__class__, "async_start_reauth"):
+            await coordinator.async_initialize()
+        callback = next(
+            call.args[1]
+            for call in timer.call_args_list
+            if call.args[2] == timedelta(hours=POLL_HOURS)
+        )
+        coordinator.cloud_status = "connected"
+        await coordinator.async_recompute()
+        await coordinator._clock_recompute(None)
+        task = callback(None)
+        await started.wait()
+        assert callback(None) is task
+        gate.set()
+        await coordinator.async_refresh_cloud()
+        collect.assert_awaited_once()
+        await coordinator.async_close()
+        assert callback(None) is None
 
 
 async def test_import_config_flow_and_duplicate(hass):
@@ -228,9 +270,7 @@ async def test_real_atomic_store_writes_disk_and_propagates_failure(hass, tmp_pa
     with patch.object(Store, "_async_write_data", _REAL_STORE_WRITE):
         await store.async_save({"revision": 1})
         assert json.loads(target.read_text())["data"] == {"revision": 1}
-        with patch.object(
-            writer, write_method, side_effect=WriteError("synthetic full disk")
-        ):
+        with patch.object(writer, write_method, side_effect=WriteError("synthetic full disk")):
             with pytest.raises(HomeAssistantError, match="mnd_archive_write_failed"):
                 await store.async_save({"revision": 2})
         assert json.loads(target.read_text())["data"] == {"revision": 1}

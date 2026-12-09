@@ -60,9 +60,18 @@ předpoklad. Pro přesnou variantu je potvrzení různých zdrojů nutné.
 Ze změny fyzického stavu mezi MND odečty a navazujících měření HA vzniká
 odběr dosud. Orientační varianta považuje poslední MND odečet před dneškem
 za konec jeho dne; HA přičítá až od následujícího dne. Odečet na počátku
-období nebo den před ním je považován za počáteční hranici. Proto je celý
-součet pouze orientační. MND odečet s dnešním datem se pro tento odhad
-použije až další den, aby se nepřekrýval s dnešním měřením HA.
+období nebo den před ním je považován za počáteční hranici, takže součet je
+orientační. Dnešní MND odečet se může použít ihned, pokud je doložen jeho čas.
+Chybějící čas lze doplnit ručním odečtem v konfiguraci místa se shodným
+stavem, místním datem, plynoměrem a segmentem. Zdrojový záznam MND zůstává
+zachován. K fyzickému stavu se přičte jen ověřený přírůstek po daném čase.
+Při chybějící návaznosti končí dosavadní spotřeba v čase odečtu a zbytek
+dne pokrývá sezónní odhad. U obou prognóz jsou zobrazeny vstupní časy.
+
+Detail spotřeby porovná dva poslední fyzické odečty s přírůstkem HA v m³.
+Neznámý čas vyjadřují meze podle hraničních dnů. U neúplného koncového
+dne může být známa pouze spodní mez. Procenta mají za základ fyzický
+přírůstek. Nulový fyzický přírůstek procenta nedefinuje.
 
 Dny úplné HA historie porovnáváme s fyzickými odečty MND téhož měřidla.
 Pokud rozdíl překračuje všechny možné časy v hraničních dnech i toleranci

@@ -21,6 +21,22 @@
   the MND integration and open its HACS repository, with installation and
   restart prerequisites. The existing alpha tag and installer are unchanged.
 
+## 1.0.4 — pravidelná obnova MND a přesnější prognózy
+
+### Čeština
+
+- Místní přepočty už neodsouvají šestihodinovou aktualizaci MND. Ruční a plánované načtení sdílejí jeden běh.
+- Při odmítnutí relace může integrace jednou použít již uložené přihlašovací údaje. Odmítnutý přístup a nutné ověření hlásí zvlášť.
+- Dnešní fyzický odečet s doloženým časem může ihned vstoupit do vlastního výpočtu. Porovnání přírůstků uvádí meze podle dostupného měření a časů.
+- Přehled odděluje kotvu, použité měření a stažené podklady MND. Oba výhledy pojmenovávají způsob výpočtu.
+
+### English
+
+- Local recalculations no longer postpone the six-hour MND refresh. Manual and scheduled refreshes share one run.
+- A rejected session can be renewed once with already saved credentials. Forbidden access and required sign-in are reported separately.
+- A verified time can make today's physical reading available to the local forecast immediately. Consumption comparisons report bounds supported by the readings and timestamps.
+- The dashboard distinguishes the anchor, measurement cutoff and MND data timestamp and names the calculation behind each estimate.
+
 ## 1.0.3 – 2026-11-28
 
 ### Čeština

@@ -12,6 +12,7 @@ from .billing import billing_view
 from .common import DataError, instant, local_day, wire
 from .live import anchor_comparisons
 from .metering import Reading, active_readings, consumption_intervals, current_state
+from .orientational import reading_increment_comparison
 from .own_billing import own_billing_view
 from .temporal_accounting import boundary
 
@@ -52,6 +53,10 @@ def evaluate_place(place_id: str, place: dict, zone: str, now: datetime | None =
             "months": [],
             "series": {},
         }
+    try:
+        result["reading_increment_comparison"] = reading_increment_comparison(place_id, place, now, zone)
+    except DataError:
+        result["reading_increment_comparison"] = None
     if (
         mnd
         and len(

@@ -65,7 +65,6 @@ class MndCoordinator(DataUpdateCoordinator):
             _LOGGER,
             name=DOMAIN,
             config_entry=entry,
-            update_interval=timedelta(hours=POLL_HOURS),
         )
         self.entry = entry
         self.store = ConfirmedStore(
@@ -91,6 +90,8 @@ class MndCoordinator(DataUpdateCoordinator):
         self.cloud_status = "not_connected"
         self.history = HistoryRunner(self)
         self._cloud_lock = asyncio.Lock()
+        self._cloud_task = None
+        self._cloud_unsubscribe = None
 
     async def async_initialize(self):
         """Původní Store nesmí zmizet při neplatné verzi; setup selže s reason code."""
@@ -133,19 +134,25 @@ class MndCoordinator(DataUpdateCoordinator):
                         self.entry.data["username"], self.entry.data["password"]
                     )
                     self.cloud_status = "connected"
-                except AuthenticationRequired:
-                    self.cloud_status = "reauth_required"
-                    self.entry.async_start_reauth(self.hass)
+                except AuthenticationRequired as err:
+                    self._handle_cloud_auth_error(err)
                 except PortalError as err:
                     self.cloud_status = str(err)
             else:
                 self.cloud_status = "reauth_required"
                 self.entry.async_start_reauth(self.hass)
+            self.portal.saved_credentials = lambda: (
+                self.entry.data.get("username"), self.entry.data.get("password")
+            )
+            # Lokální async_set_updated_data přeplánovává časovač základního
+            # koordinátoru. Vlastní časovač cloudu je na něm nezávislý a
+            # po restartu začíná nový interval, bez dohánění starých běhů.
+            self._cloud_unsubscribe = async_track_time_interval(
+                self.hass, self._schedule_cloud_refresh, timedelta(hours=POLL_HOURS)
+            )
         await self.async_recompute()
         if self.cloud_status == "connected":
-            self.entry.async_create_background_task(
-                self.hass, self.async_request_refresh(), "mnd-initial-refresh"
-            )
+            self._schedule_cloud_refresh(None)
 
     def _subscribe_sources(self):
         registry = er.async_get(self.hass)
@@ -337,12 +344,42 @@ class MndCoordinator(DataUpdateCoordinator):
         await self.async_recompute()
 
     async def _async_update_data(self):
-        """Pravidelný přepočet je nezávislý na přihlášení a neztrácí poslední import."""
-        if self.entry.data.get("mode") == "cloud" and self.portal.authenticated:
-            await self.async_refresh_cloud()
+        """Základní HA koordinátor pouze publikuje již dostupné podklady."""
         return await self._evaluate()
 
+    @callback
+    def _schedule_cloud_refresh(self, _now):
+        """Sdílí jediný běh při startu, plánovaném i ručním načtení účtu."""
+        if self._closed or self.cloud_status == "reauth_required":
+            return None
+        if self._cloud_task is None or self._cloud_task.done():
+            self._cloud_task = self.entry.async_create_background_task(
+                self.hass, self._refresh_cloud_and_publish(), "mnd-cloud-refresh"
+            )
+        return self._cloud_task
+
     async def async_refresh_cloud(self):
+        task = self._schedule_cloud_refresh(None)
+        if task is not None:
+            # Odpojení jednoho čekajícího klienta nesmí zrušit sdílený běh.
+            await asyncio.shield(task)
+        elif self.cloud_status == "reauth_required":
+            self.entry.async_start_reauth(self.hass)
+
+    async def _refresh_cloud_and_publish(self):
+        await self._collect_cloud_data()
+        if not self._closed:
+            await self.async_recompute()
+
+    def _handle_cloud_auth_error(self, error):
+        """Rozliší nedostupný zdroj od přihlášení vyžadujícího uživatele."""
+        if str(error) == "portal_access_forbidden":
+            self.cloud_status = "portal_access_forbidden"
+        else:
+            self.cloud_status = "reauth_required"
+            self.entry.async_start_reauth(self.hass)
+
+    async def _collect_cloud_data(self):
         """Jedna relace, ověření místa a nezávislé přijetí jednotlivých podkladů.
 
         Výpadek grafu nebo dokumentů nezahodí nové validní odečty. Každý díl
@@ -444,9 +481,8 @@ class MndCoordinator(DataUpdateCoordinator):
                     failures.extend(await self._refresh_finance(place_id, source))
                     failures.extend(await self._refresh_billing_documents(place_id))
                 self.cloud_status = "partial" if failures else "connected"
-            except AuthenticationRequired:
-                self.cloud_status = "reauth_required"
-                self.entry.async_start_reauth(self.hass)
+            except AuthenticationRequired as err:
+                self._handle_cloud_auth_error(err)
             except (PortalError, DataError) as err:
                 self.cloud_status = str(err)
 
@@ -878,6 +914,9 @@ class MndCoordinator(DataUpdateCoordinator):
 
     async def async_close(self):
         self._closed = True
+        if self._cloud_unsubscribe:
+            self._cloud_unsubscribe()
+        await self.async_cancel_cloud_refresh()
         if getattr(self, "_profile_task", None) and not self._profile_task.done():
             self._profile_task.cancel()
             try:
@@ -900,3 +939,12 @@ class MndCoordinator(DataUpdateCoordinator):
         await self.history.cancel()
         await self.async_flush_samples()
         await self.portal.close()
+
+    async def async_cancel_cloud_refresh(self):
+        """Před odhlášením či zavřením archivu ukončí probíhající načítání."""
+        if self._cloud_task and not self._cloud_task.done():
+            self._cloud_task.cancel()
+            try:
+                await self._cloud_task
+            except asyncio.CancelledError:
+                pass

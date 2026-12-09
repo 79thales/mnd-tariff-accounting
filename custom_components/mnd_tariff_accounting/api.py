@@ -348,7 +348,6 @@ async def websocket_command(hass, connection, msg):
                 await coordinator.async_recompute()
             elif action == "cloud_refresh":
                 await coordinator.async_refresh_cloud()
-                await coordinator.async_recompute()
                 result = {"status": coordinator.cloud_status}
             elif action == "readings_export":
                 from homeassistant.util import dt as dt_util
@@ -555,9 +554,11 @@ async def websocket_command(hass, connection, msg):
                     },
                 )
             elif action == "cloud_logout":
+                coordinator.cloud_status = "reauth_required"
+                await coordinator.async_cancel_cloud_refresh()
                 await coordinator.history.cancel()
                 await coordinator.portal.logout()
-                coordinator.cloud_status = "reauth_required"
+                await coordinator.async_recompute()
                 if payload.get("forget") is True:
                     updated = dict(coordinator.entry.data)
                     updated.pop("password", None)

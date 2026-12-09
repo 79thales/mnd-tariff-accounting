@@ -47,6 +47,34 @@ class Session:
 
 
 class PortalTests(unittest.IsolatedAsyncioTestCase):
+    async def test_expired_read_reauthenticates_once_and_retries_with_new_token(self):
+        session = Session(
+            [
+                Response(status=401),
+                Response({"InaToken": "replacement"}),
+                Response([{"PARTNER_ID": 7}]),
+                Response([]),
+            ]
+        )
+        portal = PortalClient(session)
+        portal._token = "expired"
+        portal.saved_credentials = lambda: ("synthetic", "synthetic")
+        self.assertEqual(await portal.supply_points(7), [])
+        self.assertEqual([call[0] for call in session.calls], ["GET", "POST", "GET", "GET"])
+        self.assertEqual(session.calls[-1][2]["headers"]["Inatoken"], "replacement")
+
+    async def test_forbidden_read_and_rejected_reauth_do_not_retry_login(self):
+        session = Session([Response(status=403), Response(status=401), Response(status=401)])
+        portal = PortalClient(session)
+        portal._token = "expired"
+        portal.saved_credentials = lambda: ("synthetic", "synthetic")
+        with self.assertRaisesRegex(AuthenticationRequired, "portal_access_forbidden"):
+            await portal.supply_points(7)
+        for _ in range(2):
+            with self.assertRaises(AuthenticationRequired):
+                await portal.supply_points(7)
+        self.assertEqual([call[0] for call in session.calls], ["GET", "GET", "POST"])
+
     async def test_payment_request_includes_public_period_and_omits_missing_parameters(self):
         session = Session([Response([])])
         portal = PortalClient(session)
@@ -108,7 +136,10 @@ class PortalTests(unittest.IsolatedAsyncioTestCase):
         )
         self.assertTrue(invoice.startswith(b"%PDF-"))
         self.assertTrue(contract.startswith(b"%PDF-"))
-        for call, guid in ((session.calls[1], "synthetic-invoice"), (session.calls[2], "synthetic-contract")):
+        for call, guid in (
+            (session.calls[1], "synthetic-invoice"),
+            (session.calls[2], "synthetic-contract"),
+        ):
             self.assertEqual(call[1], "https://moje.mnd.cz/api/Documents/GetByGuid")
             self.assertEqual(call[2]["params"], {"docGuid": guid})
             self.assertNotIn("Inatoken", call[2]["headers"])

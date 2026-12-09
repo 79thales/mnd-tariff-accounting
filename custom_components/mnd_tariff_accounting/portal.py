@@ -59,9 +59,9 @@ def retry_seconds(value, now=None):
 class PortalClient:
     """Jedna relace a zámek na účet; nezávislé instance nemíchají tokeny.
 
-    GET má nejvýše tři pokusy při přechodné chybě, login jediný. 401/403
-    ukončí automatické opakování a vyžaduje reauth. Unload zavolá logout,
-    čímž odstraní lokální token; veřejný klient také odhlašuje jen lokálně.
+    GET má nejvýše tři pokusy při přechodné chybě. Po odmítnutí relace
+    HTTP 401 lze s uloženými údaji provést jeden login a zopakovat čtení.
+    Volající drží zámek i při obnově relace. Logout zruší token i obnovu.
     """
 
     def __init__(self, session):
@@ -71,12 +71,42 @@ class PortalClient:
         self.partners = []
         self._closed = False
         self._blocked_until = 0.0
+        self.saved_credentials = None
+        self._reauth_needed = False
 
     @property
     def authenticated(self):
         return self._token is not None and not self._closed
 
-    async def _request(
+    async def _request(self, method, path, **options):
+        """Obnoví odmítnutou relaci nejvýše jednou během čtecího požadavku.
+
+        Poskytovatel čte jen již uložené údaje dané entry. Login ověřuje
+        vlastní odpovědi přes transport bez rekurze. Odmítnutý login nebo
+        nutná interakce zastaví další pokusy do nového přihlášení.
+        """
+        try:
+            return await self._send(method, path, **options)
+        except AuthenticationRequired as error:
+            credentials = self.saved_credentials() if self.saved_credentials else None
+            if (
+                method != "GET"
+                or not options.get("authenticated", True)
+                or str(error) != "portal_auth_required"
+                or self._reauth_needed
+                or not credentials
+                or not all(credentials)
+            ):
+                raise
+        try:
+            await self._login_locked(*credentials)
+            return await self._send(method, path, **options)
+        except AuthenticationRequired:
+            self._reauth_needed = True
+            self._token = None
+            raise
+
+    async def _send(
         self, method, path, *, params=None, payload=None, authenticated=True, binary=False
     ):
         if self._closed:
@@ -105,9 +135,11 @@ class PortalClient:
                         headers=headers,
                         allow_redirects=False,
                     ) as response:
-                        if response.status in (401, 403):
+                        if response.status == 401:
                             self._token = None
                             raise AuthenticationRequired("portal_auth_required")
+                        if response.status == 403:
+                            raise AuthenticationRequired("portal_access_forbidden")
                         if response.status == 429:
                             retry = response.headers.get("Retry-After", "60")
                             error = RateLimited(retry_seconds(retry))
@@ -144,8 +176,13 @@ class PortalClient:
     async def login(self, username: str, password: str):
         """Úspěch vyžaduje token a autorizované čtení partnerů, nikoli jen HTTP 200."""
         async with self.lock:
+            return await self._login_locked(username, password)
+
+    async def _login_locked(self, username, password):
+        """Použij pouze pod zámkem klienta, aby nedošlo k souběhu s odhlášením."""
+        try:
             self._token = None
-            result = await self._request(
+            result = await self._send(
                 "POST",
                 "/api/SignInToInternetAccount",
                 authenticated=False,
@@ -158,19 +195,19 @@ class PortalClient:
             ):
                 raise AuthenticationRequired("portal_interaction_or_credentials_required")
             self._token = result["InaToken"]
-            try:
-                partners = await self._request("GET", "/api/partners")
-                if (
-                    not isinstance(partners, list)
-                    or not partners
-                    or any(not isinstance(p, dict) or "PARTNER_ID" not in p for p in partners)
-                ):
-                    raise PortalError("portal_schema_changed")
-                self.partners = partners
-            except BaseException:
-                self._token = None
-                raise
+            partners = await self._send("GET", "/api/partners")
+            if (
+                not isinstance(partners, list)
+                or not partners
+                or any(not isinstance(p, dict) or "PARTNER_ID" not in p for p in partners)
+            ):
+                raise PortalError("portal_schema_changed")
+            self.partners = partners
+            self._reauth_needed = False
             return partners
+        except BaseException:
+            self._token = None
+            raise
 
     async def supply_points(self, partner_id):
         async with self.lock:
@@ -392,6 +429,7 @@ class PortalClient:
     async def logout(self):
         """Veřejný web odhlašuje vymazáním sessionStorage; serverový logout není doložen."""
         async with self.lock:
+            self.saved_credentials = None
             self._token = None
             self.partners = []
 

@@ -152,12 +152,12 @@ test("dodavatelská prognóza má vlastní označení a potvrzená faktura se za
   data.result.billing={from:'2026-03-31',to:'2027-04-08',forecast_balance_czk:'800',
     forecast_mwh:'5',warnings:[],series:{},months:[]};
   const {element}=await surface({config:{entry_id:'account-a',place:PLACE,tab:'overview'},data});
-  assert.match(element.shadowRoot.querySelector('.overview-grid').textContent,/Výhled podle prognózy MND/);
+  assert.match(element.shadowRoot.querySelector('.overview-grid').textContent,/Náš výpočet z prognózy spotřeby MND/);
   element._tab='accounting';element.render();
-  assert.match(element.shadowRoot.querySelector('.billing-summary').textContent,/Výhled podle prognózy MND/);
+  assert.match(element.shadowRoot.querySelector('.billing-summary').textContent,/Náš výpočet z prognózy spotřeby MND/);
   element._detail.result.billing.confirmed_invoice=true;
   element.render();
-  assert.doesNotMatch(element.shadowRoot.querySelector('.billing-summary').textContent,/Výhled podle prognózy MND/);
+  assert.doesNotMatch(element.shadowRoot.querySelector('.billing-summary').textContent,/Náš výpočet z prognózy spotřeby MND/);
   assert.match(element.shadowRoot.querySelector('.billing-summary').textContent,/Výsledek originálního vyúčtování/);
 });
 
@@ -169,8 +169,8 @@ test("vlastní výhled a dodavatelský výhled se nepletou a neúplné údaje ma
     remaining_payments_czk:'3000',expected_payments_czk:'5000'};
   const {element}=await surface({config:{entry_id:'account-a',place:PLACE,tab:'overview'},data});
   let content=element.shadowRoot.querySelector('.overview-grid').textContent;
-  assert.match(content,/Náš odhad podle spotřeby/);
-  assert.match(content,/Výhled podle prognózy MND/);
+  assert.match(content,/Náš výpočet podle odečtů a měření HA/);
+  assert.match(content,/Náš výpočet z prognózy spotřeby MND/);
   assert.match(content,/700/);assert.match(content,/800/);
   element._tab='accounting';element.render();
   assert.match(element.shadowRoot.querySelector('.own-billing').textContent,/Zálohy zahrnuté do výhledu/);
@@ -205,7 +205,7 @@ test("orientační výhled vysvětlí odečty, vazbu zdrojů a výpadek",async()
   const own=element.shadowRoot.querySelector('.own-billing');
   assert.match(own.textContent,/Orientační odhad z odečtů MND a měření HA/);
   assert.match(own.textContent,/rozdělena rovnoměrně/);
-  assert.match(own.textContent,/poslední uzavřenou hodinu/);
+  assert.match(own.textContent,/Přírůstek po daném čase nebyl ověřen/);
   assert.match(own.textContent,/Vazba zdrojů HA je předpokládaná/);
   assert.match(own.textContent,/převod m³ na energii je orientační/);
   assert.equal(new URL(own.querySelector('a').href).searchParams.get('field'),'history_link_confirmed');
