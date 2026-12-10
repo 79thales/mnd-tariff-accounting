@@ -362,7 +362,10 @@ async def test_meter_check_uses_raw_ha_report_and_keeps_accounting_untouched(has
         ("1700", pulses.id, "exact"), ("2750", pulses.id, "exact"),
     ]
     assert Decimal(detail["result"]["meter_check_summary"]["difference_percent"]) == 5
-    for key in ("settings", "readings", "invoices", "events", "calibrations"):
+    # Detail přidává odvozený příznak potvrzení vazby až při čtení.
+    # Uloženou konfiguraci porovnáváme přímo s revizí před kontrolou.
+    assert coordinator.repository.data["places"][PLACE]["settings"] == initial["settings"]
+    for key in ("readings", "invoices", "events", "calibrations"):
         assert detail["place"].get(key) == initial.get(key)
     await hass.config_entries.async_unload(entry.entry_id)
 
