@@ -34,7 +34,17 @@ from .const import DOMAIN, POLL_HOURS, SOURCE_DEBOUNCE_SECONDS
 from .core.archive import Repository, apply_import, new_place
 from .core.backup import parse_native, parse_zip, restore_place
 from .core.boiler import consumption_summary
-from .core.common import DataError, day, decimal, fingerprint, identity, load_json, local_day, wire
+from .core.common import (
+    DataError,
+    day,
+    decimal,
+    fingerprint,
+    identity,
+    instant,
+    load_json,
+    local_day,
+    wire,
+)
 from .core.finance import finance_rows, merge_finance
 from .core.forecast import add_snapshot
 from .core.importer import parse_v1
@@ -888,6 +898,48 @@ class MndCoordinator(DataUpdateCoordinator):
             record = validated_boiler_settings(
                 self.hass, self.repository.data["places"][place_id]["settings"], record
             )
+        if section == "meter_check":
+            from .recorder import async_pair_counter
+
+            if (
+                set(record) != {"at", "physical", "meter"}
+                or not isinstance(record["meter"], str)
+                or not 1 <= len(record["meter"].strip()) <= 120
+            ):
+                raise DataError("invalid_form_fields")
+            if type(expected_revision) is not int:
+                raise DataError("revision_required")
+            if expected_revision != self.repository.data["revision"]:
+                raise DataError("revision_changed")
+            place = self.repository.data["places"][place_id]
+            at, now = instant(record["at"]), dt_util.utcnow()
+            physical = decimal(record["physical"], nonnegative=True)
+            if at > now:
+                raise DataError("future_reading")
+            meter = record["meter"].strip()
+            official = (
+                row for row in place["readings"]
+                if row.get("source") == "mnd"
+                and not row.get("estimated")
+                and row.get("segment") == place["settings"].get("segment")
+            )
+            latest = max(official, key=lambda row: row["date"], default=None)
+            if latest and meter != latest["meter"]:
+                raise DataError("meter_check_meter_mismatch")
+            # ID vychází z okamžiku v UTC. Uložení funguje i v prohlížeči
+            # na místní HTTP adrese, kde nelze použít crypto.randomUUID.
+            point_id = fingerprint([place_id, at])
+            existing = next((point for point in place.get("meter_checks", []) if point["id"] == point_id), None)
+            if existing is not None:
+                if existing["meter"] == meter and decimal(existing["physical"]) == physical:
+                    return {"saved": True}
+                raise DataError("duplicate_meter_check")
+            # Recorder běží mimo event loop. Původní revize se znovu
+            # ověří v transakci, takže souběžná změna zdroje nepřepáruje bod.
+            report = await async_pair_counter(self.hass, place, at, now)
+            record = {
+                **report, "id": point_id, "at": at, "place": place_id, "physical": physical, "meter": meter,
+            }
         # Mutátor běží synchronně pod transakčním zámkem, proto potřebuje již
         # načtené pásmo; jeho použití nemění pořadí ani atomicitu samotného zápisu.
         zone = (

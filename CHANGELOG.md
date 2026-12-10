@@ -4,6 +4,9 @@
 
 ### Čeština
 
+- Kontrola plynoměru v konfiguraci odběrného místa ukládá fyzické odečty
+  se spárovanými stavy čítače HA. Detail spotřeby ukazuje odchylku v m³ a %
+  a označuje nejisté časové spárování, mezery a resety.
 - Opravena dostupnost instalace HACS: ověřená alpha.1 byla zveřejněna jako
   prerelease s původním ZIPem. Doplněn výběr beta verze místo commitu větve;
   anonymní stažení vrací HTTP 200 a odpovídá ověřenému SHA-256.
@@ -13,6 +16,9 @@
 
 ### English
 
+- The supply point configuration can store physical meter readings paired with
+  HA counter reports. Consumption details show the deviation in m³ and %
+  along with uncertain report times, gaps and resets.
 - Fixed HACS installer availability by publishing the verified alpha.1 as
   a prerelease with its original ZIP. Documented beta-version selection
   instead of a branch commit; anonymous download returns HTTP 200 and

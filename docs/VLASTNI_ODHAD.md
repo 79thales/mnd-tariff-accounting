@@ -108,6 +108,27 @@ Graf má samostatné označení vlastního a dodavatelského výhledu. Přerušo
 spojnice spojují pouze známé krajní body; nejsou měsíčními odečty ani
 potvrzenými budoucími cenami.
 
+## Kontrola plynoměru proti čítači HA
+
+V konfiguraci odběrného místa otevřete **Měření a kotel → Kontrola plynoměru a
+čítače HA**. Při fyzickém odečtu použijte **Použít aktuální čas**, opište stav
+plynoměru v m³ a uložte bod. Zpětně lze zadat přesný čas s posunem, například
+`2026-01-15T20:12:00+01:00`.
+
+Integrace upřednostní nakonfigurovaný zdroj historie HA a jinak použije
+kumulativní zdroj objemu. Hledá platný report v okně dvě minuty před a po
+odečtu. Shodné stavy před a po odečtu mohou potvrdit stav i mezi dvěma
+reporty, pokud mezi nimi není nedostupný nebo rozporný údaj. Samostatný blízký
+report je orientační. Při chybějícím reportu se bod neuloží.
+
+V detailu **Spotřeba** se porovnají poslední dva uložené body stejného
+plynoměru, zdroje, segmentu a převodu. Kladná odchylka znamená, že čítač HA
+naměřil vyšší přírůstek. Procento vychází z fyzického přírůstku a při nulové
+spotřebě chybí. Zjištěný reset srovnání zastaví, zjištěná mezera snižuje jeho
+jistotu. Rozsah uložené historie omezuje možnost odhalit výpadky. Kontrolní
+body jsou součástí soukromé zálohy evidence. Jejich uložení zachovává
+nastavený převod pulsů, odečty MND i účetnictví.
+
 ## Entity
 
 Nové entity vlastního výsledku, nákladu a spotřeby mají samostatné identity

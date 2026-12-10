@@ -129,6 +129,9 @@ def restore_place(data: dict, parsed: dict):
             target[section], _ = merge_records(target[section], restored[section])
     target["settings"] = restored["settings"]
     target["coverage"] = restored.get("coverage")
+    target["meter_checks"], _ = merge_records(
+        target.get("meter_checks", []), restored.get("meter_checks", [])
+    )
     target["name"] = restored.get("name", target["name"])
     for section in (
         "daily_profile",

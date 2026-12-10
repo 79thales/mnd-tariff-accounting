@@ -53,6 +53,37 @@ test("více účtů se samo nesloučí ani nevybere první",async()=>{
   assert.equal(element._entry,null);assert.equal(calls.some(c=>c.action==="detail"),false);
   assert.equal(element.shadowRoot.querySelectorAll("#entry option").length,3);
 });
+test("kontrolní odečet jde uložit v konfiguraci i na místním HTTP",async()=>{
+  const {element,calls}=await surface();
+  element._tab="editor";
+  element._editorOpen="meter_check";
+  element.render();
+  const form=element.shadowRoot.querySelector('form[data-section="meter_check"]');
+  form.querySelector('[name="meter"]').value="synthetic";
+  form.querySelector('[name="physical"]').value="101,25";
+  form.querySelector("#meter-check-now").click();
+  const at=form.querySelector('[name="at"]').value;
+  assert.ok(Number.isFinite(Date.parse(at)));
+  form.onsubmit({preventDefault(){}});
+  await Promise.resolve();
+  const edit=calls.find(c=>c.action==="edit");
+  assert.deepEqual(edit.payload,{section:"meter_check",revision:7,record:{meter:"synthetic",physical:"101,25",at}});
+});
+test("detail spotřeby ukazuje reporty včetně sekund a odchylku bez editace",async()=>{
+  const data=detail();
+  data.place.meter_checks=[{
+    at:"2026-03-28T15:00:12Z",report_at:"2026-03-28T15:00:16Z",physical:"101.25",counter:"1000",
+    unit:"pulse",quality:"nearby"
+  }];
+  data.result.meter_check_summary={physical_m3:"10",ha_m3:"10.5",difference_m3:"0.5",
+    difference_percent:"5",gap_detected:true,full_days_missing:1,quality:"approximate"};
+  const {element}=await surface({config:{entry_id:"account-a",place:PLACE,tab:"readings"},data});
+  const section=element.shadowRoot.querySelector(".meter-check");
+  assert.match(section.textContent,/Rozdíl HA minus plynoměr.*0,5 m³.*5 %/s);
+  assert.match(section.textContent,/orientační/);
+  assert.match(section.querySelector("tbody").textContent,/:00:12.*:00:16/s);
+  assert.equal(section.querySelector("form"),null);
+});
 test("profil se načte teprve akcí a jeho HTML zůstane textem",async()=>{
   const data=detail();data.place.settings.portal={cp_id:1};
   const {element,calls}=await surface({data});element._tab="history";element.render();
@@ -393,7 +424,7 @@ test("editor začíná sbalenými úlohami a rozbalení nic neodesílá",async()
   const root=element.shadowRoot;
   assert.equal(root.querySelectorAll('.editor-group').length,3);
   assert.equal(root.querySelectorAll('details[data-editor-section][open]').length,0);
-  assert.equal(root.querySelectorAll('[data-editor-section]').length,10);
+  assert.equal(root.querySelectorAll('[data-editor-section]').length,11);
   const callsBefore=calls.length;
   const boiler=root.querySelector('[data-editor-section="boiler"]');
   boiler.open=true;

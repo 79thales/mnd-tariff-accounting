@@ -12,6 +12,7 @@ from .core.accounting import ROLES, active_versions
 from .core.archive import merge_records
 from .core.boiler import BOILER_FIELDS
 from .core.common import DataError, day, decimal, fingerprint, instant, local_day, period, wire
+from .core.meter_check import validate_check
 from .core.metering import Reading
 
 
@@ -202,6 +203,20 @@ def edit_place(data, *, place_id, section, record, now: datetime, zone: str):
         )
         record = wire(reading.dump())
         place["readings"], _ = merge_records(place["readings"], [record])
+    elif section == "meter_check":
+        # Hodnotu a čas reportu odvozuje server, formulář dodává jen fyzický
+        # odečet. Záznam je vedlejší doklad a nemění kalibraci ani účetnictví.
+        validate_check(record, place_id)
+        final_report = record.get("confirmed_to") or record["report_at"]
+        if max(instant(record["at"]), instant(final_report)) > instant(now):
+            raise DataError("future_reading")
+        checks = place.get("meter_checks", [])
+        old = next((row for row in checks if row["id"] == record["id"]), None)
+        if old is not None and old == wire(record):
+            return {"saved": True}
+        if any(instant(row["at"]) == instant(record["at"]) for row in checks):
+            raise DataError("duplicate_meter_check")
+        place["meter_checks"], _ = merge_records(checks, [wire(record)])
     elif section == "calibration":
         _fields(
             record,

@@ -263,6 +263,40 @@ Object.assign(EN, {
   "Přepočteno": "Calculated at",
   "Proč se výsledky liší?": "Why do the estimates differ?"
 });
+Object.assign(EN, {
+  "Kontrola plynoměru a čítače HA": "Check gas meter against HA counter",
+  "Zadejte fyzický stav a čas odečtu. Integrace dohledá report nakonfigurovaného čítače v rozmezí dvou minut.": "Enter the physical reading and its time. The integration looks for a report from the configured counter within two minutes.",
+  "Použít aktuální čas": "Use current time",
+  "Uložit kontrolní bod": "Save check point",
+  "Čas fyzického odečtu": "Physical reading time",
+  "Čas reportu HA": "HA report time",
+  "Fyzický stav": "Physical meter reading",
+  "Fyzický stav m³": "Physical meter reading (m³)",
+  "Stav čítače HA": "HA counter reading",
+  "Časové spárování": "Time alignment",
+  "Přesný čas": "Exact time",
+  "Shodný stav před a po odečtu": "Same counter state before and after the reading",
+  "Nejbližší report, orientační": "Nearest report, approximate",
+  "Pulsy": "pulses",
+  "Uložte dva kontrolní body stejného plynoměru.": "Save two check points for the same gas meter.",
+  "Přírůstek plynoměru": "Physical meter consumption",
+  "Přírůstek čítače HA": "HA counter consumption",
+  "Rozdíl HA minus plynoměr": "Difference: HA minus physical meter",
+  "Úplné vnitřní dny bez doloženého pokrytí": "Full intervening days without confirmed coverage",
+  "Výsledek je orientační. Časy reportů se liší nebo historie obsahuje mezery či známky výpadku.": "This is approximate. Report times differ, or the history has gaps or signs of an outage.",
+  "Přírůstky vycházejí ze spárovaných stavů. Dostupná historie může zachytit jen zaznamenané výpadky a resety.": "Consumption uses the paired readings. Available history can only show recorded outages and resets.",
+  "Čítač mezi body klesl nebo byl resetován. Rozdíl nelze spolehlivě určit.": "The counter decreased or reset between the points. The difference cannot be calculated reliably.",
+  "Body mají jiné měřidlo, zdroj, jednotku nebo převod.": "The points have a different meter, source, unit or conversion factor.",
+  "Časy obou reportů nelze chronologicky oddělit.": "The two reports cannot be ordered into distinct times.",
+  "Fyzický stav na druhém bodě je nižší.": "The second physical reading is lower.",
+  "Historii čítače se nepodařilo vyhodnotit.": "The counter history could not be evaluated.",
+  "V okolí odečtu chybí použitelný report čítače v okně ±2 minuty.": "No usable counter report was found within two minutes of the reading.",
+  "V nastavení místa vyberte zdroj historie nebo čítač objemu a segment měřidla.": "Select a historical source or volume counter and a meter segment in the supply point settings.",
+  "Zadané číslo neodpovídá plynoměru MND pro tento segment.": "The entered number does not match the MND gas meter for this segment.",
+  "tento čas už má uložený kontrolní bod": "a check point already exists at this time",
+  "Kontrolní bod byl uložen.": "Check point saved.",
+  "Otevřít kontrolu v konfiguraci místa": "Open check in supply point configuration"
+});
 const field = (name,label,type="text",options) => ({name,label,type,options});
 Object.assign(EN,{
   "Elektrická spotřeba plynového kotle":"Gas boiler electricity monitoring",
@@ -332,6 +366,7 @@ const FORMS = [
   {section:"tariffs",title:"Smluvní cenový úsek",fields:[field("name","Název"),...COMMON_PERIOD,field("commodity","Obchodní Kč/MWh","decimal"),field("other","Ostatní variabilní Kč/MWh","decimal"),field("fixed","Stálé Kč/měsíc","decimal"),field("includes_vat","Ceny zahrnují DPH","checkbox"),field("vat_percent","DPH % u cen bez DPH","decimal"),field("all_components_known","Všechny složky doloženy","checkbox"),field("prorate_fixed","Potvrzen poměr neúplného měsíce podle dnů","checkbox"),field("role","Role","select",["current","subsequent","alternative"]),field("evidence","Zdroj ceny"),field("supersedes","ID nahrazované sazby (volitelné)")]},
   {section:"conversions",title:"Převod objemu na energii",fields:[...COMMON_PERIOD,field("kwh_per_m3","kWh/m³","decimal"),field("estimated","Orientační koeficient (odhad)","checkbox"),field("evidence","Faktura / zdroj koeficientu"),field("supersedes","ID nahrazovaného koeficientu (volitelné)")]},
   {section:"invoices",title:"Potvrzení vyúčtování",fields:[field("number","Číslo dokladu"),...COMMON_PERIOD,field("cost","Celkové náklady Kč","decimal"),field("result","Výsledek Kč: + přeplatek / − nedoplatek","decimal"),field("volume_m3","Fakturované m³ (volitelné)","decimal"),field("energy_mwh","Fakturované MWh (volitelné)","decimal"),field("included_advances","Přijaté zálohy na faktuře Kč (volitelné)","decimal"),field("artifact","ID přiloženého dokumentu (volitelné)"),field("supersedes","ID opravované faktury (volitelné)"),field("confirmed","Potvrzuji opsané údaje z dokladu","checkbox")]},
+  {section:"meter_check",title:"Kontrola plynoměru a čítače HA",fields:[field("meter","Číslo plynoměru"),field("physical","Fyzický stav m³","decimal"),field("at","Skutečný čas ISO 8601 včetně pásma")]},
   {section:"calibration",title:"Souběžná kalibrace senzoru",fields:[field("segment","Segment / plynoměr"),field("at","Souběžný čas ISO 8601 s pásmem"),field("physical","Fyzický stav m³","decimal"),field("sensor","Stav senzoru m³ ve stejný okamžik","decimal"),field("note","Poznámka")]}
 ];
 
@@ -398,6 +433,12 @@ class MndSurface extends Base {
      * surovou odpověď ani zákaznické hodnoty; opakování zůstává dostupné. */
     const code=String(error?.code||error?.message||"request_failed");
     const labels={request_timeout:"Požadavek překročil časový limit.",entry_not_loaded:"Integrace není načtena. Ověřte její stav v Nastavení.",portal_auth_required:"Přihlášení MND vypršelo. Obnovte je v konfiguraci místa.",selection_changed:"Výběr odběrného místa se změnil.",portal_http_400:"MND odmítlo parametry požadavku.",portal_unavailable:"Portál MND není dostupný.",boiler_power_required:"Vyberte senzor elektrického příkonu kotle.",boiler_source_unavailable:"Vybraný zdroj kotle není dostupný v registru nebo stavech HA.",incompatible_boiler_sensor:"Příkon kotle vyžaduje senzor ve W nebo kW.",incompatible_boiler_energy:"Elektrická energie vyžaduje Wh/kWh a kumulativní třídu total nebo total_increasing.",incompatible_boiler_demand:"Požadavek topení musí být climate, switch nebo binary_sensor.",invalid_boiler_max_age:"Platnost reportu kotle musí být 30 až 86 400 sekund."};
+    Object.assign(labels, {
+      meter_check_report_missing:"V okolí odečtu chybí použitelný report čítače v okně ±2 minuty.",
+      meter_check_source_missing:"V nastavení místa vyberte zdroj historie nebo čítač objemu a segment měřidla.",
+      meter_check_meter_mismatch:"Zadané číslo neodpovídá plynoměru MND pro tento segment.",
+      duplicate_meter_check:"tento čas už má uložený kontrolní bod"
+    });
     return labels[code]?this.text(labels[code]):"Požadavek se nepodařilo dokončit. Zkuste jej opakovat. ("+(/^[a-zA-Z0-9_]{1,80}$/.test(code)?code:"request_failed")+")";
   }
   async run(action){if(this._busy)return;this._busy=true;this._failed=false;this._message="";try{await action();}catch(error){this._failed=true;this._message=this.errorText(error);}finally{this._busy=false;this.render();}}
@@ -440,6 +481,7 @@ class MndSurface extends Base {
       settings:"Plynoměr, senzory objemu a průtoku; období pouze pro volitelnou vlastní evidenci.",
       boiler:"Volitelné měření elektřiny kotle; zásuvku ani termostat neovládá.",
       readings:"Zapište stav plynoměru a skutečný čas včetně UTC posunu.",
+      meter_check:"Zadejte fyzický stav a čas odečtu. Integrace dohledá report nakonfigurovaného čítače v rozmezí dvou minut.",
       calibration:"Propojte fyzický odečet a stav senzoru ve stejný okamžik.",
       advances:"Měsíční předpisy a skutečné úhrady za nastavené období.",
       events:"Jednotlivá úhrada, předpis nebo vrácený přeplatek.",
@@ -449,7 +491,7 @@ class MndSurface extends Base {
       invoices:"Potvrďte účetní údaje podle originálního dokladu."
     };
     const groups=[
-      ["Měření a kotel",["settings","boiler","readings","calibration"]],
+      ["Měření a kotel",["settings","boiler","readings","meter_check","calibration"]],
       ["Platby a zálohy",["advances","events","transfer"]],
       ["Ceny a vyúčtování",["tariffs","conversions","invoices"]]
     ];
@@ -463,7 +505,8 @@ class MndSurface extends Base {
     return `<p class="muted editor-intro">${this.text("Vyberte, co chcete upravit. Změny se uloží až tlačítkem v otevřeném formuláři.")}</p>${this.configurationHelp()}${this.ownRecordsHelp()}<div class="editor-groups">${groups.map(([title,keys])=>`<div class="editor-group"><h2>${esc(this.text(title))}</h2>${keys.map(item).join("")}</div>`).join("")}</div>`;
   }
   formMarkup(form){const settings=this._detail?.place.settings || {};return `<form data-section="${form.section}"><h3>${form.title}</h3>${form.fields.map(f=>{
-    const value=(["settings","boiler"].includes(form.section)||f.name==="segment")?settings[f.name]:(form.section==="invoices"&&f.name==="artifact"?this._invoiceArtifact:"");let input;
+    const entered=form.section==="meter_check"&&this._meterDraft?.entry===this._entry&&this._meterDraft?.place===this._place?this._meterDraft.values[f.name]:undefined;
+    const value=entered??((["settings","boiler"].includes(form.section)||f.name==="segment")?settings[f.name]:(form.section==="invoices"&&f.name==="artifact"?this._invoiceArtifact:""));let input;
     if(f.type==="checkbox")input=`<input name="${f.name}" type="checkbox" ${value?"checked":""}> ${esc(f.label)}`;
     else if(f.type==="select")input=`${esc(f.label)}<select name="${f.name}">${f.options.map(o=>`<option value="${o}" ${value===o?"selected":""}>${esc(o)}</option>`).join("")}</select>`;
     else if(["power","energy","demand"].includes(f.type)){
@@ -474,15 +517,15 @@ class MndSurface extends Base {
     }
     else if(f.type==="flow")input=`${esc(f.label)}<select name="${f.name}"><option value="">Nevybráno</option>${Object.values(this._hass.states||{}).filter(s=>["m³/h","m3/h","L/min","l/min","L/h","l/h","m³/s","m3/s"].includes(s.attributes.unit_of_measurement)).map(s=>`<option value="${esc(s.entity_id)}" ${value===s.entity_id?"selected":""}>${esc(s.attributes.friendly_name||s.entity_id)}</option>`).join("")}</select>`;
     else if(["sensor","history"].includes(f.type))input=`${esc(f.label)}<select name="${f.name}"><option value="">Nevybráno</option>${Object.values(this._hass.states || {}).filter(s=>(f.type==="history"?["m³","m3","pulse","pulses","imp"]:["m³","m3"]).includes(s.attributes.unit_of_measurement)&&["total","total_increasing"].includes(s.attributes.state_class)).map(s=>`<option value="${esc(s.entity_id)}" ${value===s.entity_id?"selected":""}>${esc(s.attributes.friendly_name || s.entity_id)}</option>`).join("")}</select>`;
-    else input=`${esc(f.label)}<input name="${f.name}" type="${f.type==="date"?"date":"text"}" ${f.type==="decimal"?'inputmode="decimal"':""} value="${esc(value)}">`;
-    return `<label>${input}</label>`;}).join("")}${form.section==="boiler"?`<p class="muted">${this.text("Zásuvka měří celý připojený kotel včetně elektroniky a čerpadla. Elektřina je oddělená od plynu a vyúčtování MND.")}</p><p data-boiler-preview aria-live="polite"></p>`:""}<button class="primary" type="submit">Uložit do evidence HA</button></form>`;}
+    else input=`${esc(this.text(f.label))}<input name="${f.name}" type="${f.type==="date"?"date":"text"}" ${f.type==="decimal"?'inputmode="decimal"':""} ${form.section==="meter_check"?"required":""} value="${esc(value)}">`;
+    return `<label>${input}</label>`;}).join("")}${form.section==="boiler"?`<p class="muted">${this.text("Zásuvka měří celý připojený kotel včetně elektroniky a čerpadla. Elektřina je oddělená od plynu a vyúčtování MND.")}</p><p data-boiler-preview aria-live="polite"></p>`:""}${form.section==="meter_check"?`<button id="meter-check-now" type="button">${this.text("Použít aktuální čas")}</button> `:""}<button class="primary" type="submit">${this.text(form.section==="meter_check"?"Uložit kontrolní bod":"Uložit do evidence HA")}</button></form>`;}
   text(value){return (this._hass?.language||"cs").startsWith("en")?(EN[value]||value):value;}
-  dateText(value,time=false){
+  dateText(value,time=false,seconds=false){
     if(!value)return "—";
     const d=new Date(String(value).includes("T")?value:String(value)+"T12:00:00Z");
     if(!Number.isFinite(d.getTime()))return "—";
     return new Intl.DateTimeFormat((this._hass?.language||"cs").startsWith("en")?"en-GB":"cs-CZ",{
-      day:"numeric",month:"numeric",year:"numeric",...(time?{hour:"2-digit",minute:"2-digit"}:{}),
+      day:"numeric",month:"numeric",year:"numeric",...(time?{hour:"2-digit",minute:"2-digit",...(seconds?{second:"2-digit"}:{})}:{}),
       ...(this._hass?.config?.time_zone?{timeZone:this._hass.config.time_zone}:{})
     }).format(d);
   }
@@ -685,6 +728,27 @@ class MndSurface extends Base {
       `${this.number(lower,unit)} – ${this.number(upper,unit)}`;
     return `<section><h2>${this.text("Srovnání mezi fyzickými odečty")}</h2><p>${this.dateText(v.from_at||v.from,Boolean(v.from_at))} → ${this.dateText(v.to_at||v.to,Boolean(v.to_at))}</p><p>${this.text("Fyzický přírůstek")} · ${this.number(v.physical_m3,"m³")}</p><p>${this.text("Měření HA")} · ${range(v.ha_min_m3,v.ha_max_m3,"m³")}</p><p>${this.text("HA minus fyzický přírůstek")} · ${range(v.difference_min_m3,v.difference_max_m3,"m³")}${v.difference_min_percent!=null?` (${range(v.difference_min_percent,v.difference_max_percent,"%")})`:""}</p><p class="muted">${this.text(v.quality==="bounded"?"Rozpětí obsahuje nejistotu hraničních dnů.":"Časové hranice nebo pokrytí měření nejsou úplné.")}</p></section>`;
   }
+  meterCheckDetails(){
+    /* Čtecí detail používá jediný serverový výpočet a původní časy záznamů.
+     * Chybějící rozdíl zůstává pomlčka. Správa je u konkrétního místa. */
+    const points=[...(this._detail?.place?.meter_checks||[])].sort((a,b)=>Date.parse(b.at)-Date.parse(a.at));
+    const result=this._detail?.result?.meter_check_summary;
+    const quality={exact:"Přesný čas",bounded:"Shodný stav před a po odečtu",nearby:"Nejbližší report, orientační"};
+    const reasons={meter_check_source_changed:"Body mají jiné měřidlo, zdroj, jednotku nebo převod.",
+      meter_check_boundary_overlap:"Časy obou reportů nelze chronologicky oddělit.",
+      meter_check_physical_decrease:"Fyzický stav na druhém bodě je nižší.",
+      meter_check_reset:"Čítač mezi body klesl nebo byl resetován. Rozdíl nelze spolehlivě určit."};
+    const headers=["Čas fyzického odečtu","Fyzický stav","Čas reportu HA","Stav čítače HA","Časové spárování"];
+    const rows=points.slice(0,10).map(p=>`<tr><td>${this.dateText(p.at,true,true)}</td><td>${this.number(p.physical,"m³")}</td><td>${this.dateText(p.report_at,true,true)}${p.confirmed_to?` → ${this.dateText(p.confirmed_to,true,true)}`:""}</td><td>${this.number(p.counter,p.unit==="pulse"?this.text("Pulsy"):"m³")}</td><td>${this.text(quality[p.quality]||"—")}</td></tr>`).join("");
+    const coverage=result?.gap_detected?`<p>${this.text("Úplné vnitřní dny bez doloženého pokrytí")} · ${esc(result.full_days_missing)}</p>`:"";
+    const comparison=!result?`<p>${this.text("Uložte dva kontrolní body stejného plynoměru.")}</p>`:result.reason?
+      `<p class="notice">${this.text(reasons[result.reason]||"Historii čítače se nepodařilo vyhodnotit.")}</p>`:
+      `<p>${this.text("Přírůstek plynoměru")} · ${this.number(result.physical_m3,"m³")}</p>
+       <p>${this.text("Přírůstek čítače HA")} · ${this.number(result.ha_m3,"m³")}</p>
+       <p><strong>${this.text("Rozdíl HA minus plynoměr")} · ${this.number(result.difference_m3,"m³")}</strong>${result.difference_percent!=null?` (${this.number(result.difference_percent,"%")})`:""}</p>
+       ${coverage}<p class="muted">${this.text(result.quality==="approximate"?"Výsledek je orientační. Časy reportů se liší nebo historie obsahuje mezery či známky výpadku.":"Přírůstky vycházejí ze spárovaných stavů. Dostupná historie může zachytit jen zaznamenané výpadky a resety.")}</p>`;
+    return `<section class="meter-check"><h2>${this.text("Kontrola plynoměru a čítače HA")}</h2>${comparison}${rows?`<div class="scroll"><table><thead><tr>${headers.map(h=>`<th>${this.text(h)}</th>`).join("")}</tr></thead><tbody>${rows}</tbody></table></div>`:""}<p><a href="${esc(this.editorUrl("meter_check"))}">${this.text("Otevřít kontrolu v konfiguraci místa")}</a></p></section>`;
+  }
   boilerDetails(){
     const s=this._detail?.place.settings||{},b=this._detail?.result.boiler||{},e=b.electricity||{};
     const graph=`<section><h2>${this.text(s.boiler_enabled?"Průtok a provoz kotle – 24 hodin":"Průtok plynu – 24 hodin")}</h2><div id="boiler-history"></div>${s.boiler_enabled?`<p class="muted">${this.text("Požadavek termostatu není samostatným důkazem hoření. Rozdílné jednotky mají samostatné grafy se stejnou časovou osou.")}</p>`:""}</section>`;
@@ -765,7 +829,7 @@ class MndSurface extends Base {
       if(this._tab==="history")return this.financeMarkup();
       if(this._tab==="accounting")return this.configurationHelp()+(this._detail?.result?.billing?.confirmed_invoice?"":`<section class="own-billing" data-own-billing="detail">${this.ownBillingContent()}</section>`)+this.balanceHistory()+this.billingSummary()+this.cashChart()+this.financeMarkup();
       if(this._tab==="forecasts")return this.chart()+`<section><h2>Ověřená porovnání prognóz</h2>${table(p.comparisons||[],[["from","Od"],["to","Do"],["difference","Odchylka MWh"],["percentage","Odchylka %"]])}<p>Porovnání vyžaduje dokončené shodné období a doloženou energetickou bázi. Průběžná spotřeba není chyba celoroční predikce.</p></section>`;
-      if(this._tab==="readings")return this.boilerDetails()+this.monthlyChart()+this.readingComparison()+`<section><h2>Historie odečtů</h2>${table(p.readings,[["date","Den"],["value","m³"],["source","Zdroj"],["method","Metoda"]])}</section><section><h2>Porovnání senzoru s odečtem MND</h2>${table(this._detail.result.meter_comparisons||[],[["date","Den"],["expected","Senzor m³"],["actual","MND m³"],["difference","Rozdíl m³"],["percentage","Rozdíl %"],["reason","Stav porovnání"]])}</section>`;
+      if(this._tab==="readings")return this.boilerDetails()+this.monthlyChart()+this.meterCheckDetails()+this.readingComparison()+`<section><h2>Historie odečtů</h2>${table(p.readings,[["date","Den"],["value","m³"],["source","Zdroj"],["method","Metoda"]])}</section><section><h2>Porovnání senzoru s odečtem MND</h2>${table(this._detail.result.meter_comparisons||[],[["date","Den"],["expected","Senzor m³"],["actual","MND m³"],["difference","Rozdíl m³"],["percentage","Rozdíl %"],["reason","Stav porovnání"]])}</section>`;
     }
     switch(this._tab){
       case "overview":return this.overview()+this.configurationHelp();
@@ -804,11 +868,20 @@ main{padding:16px;padding-top:max(16px,env(safe-area-inset-top));padding-bottom:
     const place=this.shadowRoot.getElementById("place");if(place)place.onchange=()=>{this._place=place.value;this._financeDetail=null;this._portalData=null;this._importPreview=null;this._importFile=null;this._invoiceArtifact=null;this._comparison=null;this._localForecast=null;this._snapshotIndex=null;this._preview=null;this._detail=null;this._loaded=false;this.render();this.load({force:true});};
     const entry=this.shadowRoot.getElementById("entry");if(entry)entry.onchange=()=>{this._entry=entry.value;this._financeDetail=null;this._portalData=null;this._importPreview=null;this._importFile=null;this._invoiceArtifact=null;this._comparison=null;this._localForecast=null;this._snapshotIndex=null;this._place=null;this._detail=null;this._summary=null;this._preview=null;this._detail=null;this._loaded=false;this.render();this.load({force:true});};
     const snapshot=this.shadowRoot.getElementById("snapshot");if(snapshot)snapshot.onchange=()=>{this._snapshotIndex=Number(snapshot.value);this.render();};
+    const nowButton=this.shadowRoot.getElementById("meter-check-now");
+    if(nowButton)nowButton.onclick=()=>{
+      // ISO s časovým posunem zachová jednoznačný okamžik i v den změny času.
+      nowButton.closest("form").elements.namedItem("at").value=new Date().toISOString();
+    };
     this.shadowRoot.querySelectorAll("form").forEach(form=>form.onsubmit=event=>{event.preventDefault();this.run(async()=>{
       const section=form.dataset.section;const definition=FORMS.find(f=>f.section===section);const record={};
       for(const f of definition.fields){const input=form.elements.namedItem(f.name);if(f.type==="checkbox")record[f.name]=input.checked;else if(["flow","power","energy","demand"].includes(f.type))record[f.name]=input.value;else if(input.value.trim()!=="")record[f.name]=input.value.trim();else if((f.type==="decimal"&&!["flow_max_age","boiler_max_age"].includes(f.name)) || (section==="settings"&&f.name==="opening_credit"))record[f.name]=null;}
-      if(!["settings","boiler","calibration"].includes(section))record.id=globalThis.crypto.randomUUID();
-      await this.command("edit",{section,record,revision:this._detail.revision});this._detail=await this.command("detail");this._message="Záznam byl uložen.";
+      if(section==="meter_check")this._meterDraft={entry:this._entry,place:this._place,values:{...record}};
+      if(!["settings","boiler","calibration","meter_check"].includes(section))record.id=globalThis.crypto.randomUUID();
+      await this.command("edit",{section,record,revision:this._detail.revision});
+      if(section==="meter_check")this._meterDraft=null;
+      this._detail=await this.command("detail");
+      this._message=section==="meter_check"?this.text("Kontrolní bod byl uložen."):"Záznam byl uložen.";
     });});
     on("preview-import",async()=>{const file=this.shadowRoot.getElementById("file").files[0];if(!file)throw new Error("Vyberte soubor.");this._importFile=file;this._importPreview=await this.upload(file,true);});
     on("commit-import",async()=>{const saved=await this.upload(this._importFile,false);this._invoiceArtifact=saved.artifact;this._importPreview=null;this._importFile=null;this._detail=await this.command("detail");this._message="Import byl uložen.";});

@@ -12,8 +12,67 @@ from homeassistant.components.recorder.statistics import get_metadata, statistic
 from homeassistant.helpers import entity_registry as er
 from homeassistant.util import dt as dt_util
 
-from .core.common import DataError, day, decimal, fingerprint, wire
+from .core.common import DataError, day, decimal, fingerprint, instant, wire
+from .core.meter_check import PULSE_UNITS, REPORT_WINDOW, VOLUME_UNITS, pair_counter
 from .core.statistics import daily_profile
+
+
+async def async_pair_counter(hass, place, at, now):
+    """Dohledá skutečné reporty uloženého zdroje, maximálně ±2 minuty.
+
+    Preferuje historický zdroj, typicky původní Shelly s pulsy. Recorder
+    nesmí do výsledku vložit umělý stav na počátku dotazu. Při chybějícím
+    Recorderu lze použít skutečné archivované vzorky či živý report, pokud
+    spadají do stejného časového okna. Žádné čtení nemění nastavení měřidla.
+    """
+    settings = place["settings"]
+    entity = settings.get("history_registry_id") or settings.get("source_registry_id")
+    segment = settings.get("segment")
+    source = er.async_get(hass).async_get(entity) if entity else None
+    if source is None or not segment:
+        raise DataError("meter_check_source_missing")
+    factor = decimal(settings.get("history_unit_m3"), optional=True, nonnegative=True)
+    left, right = at - REPORT_WINDOW, min(now, at + REPORT_WINDOW)
+    reports = []
+
+    def report(state, timestamp):
+        return {"at": timestamp, "unit": state.attributes.get("unit_of_measurement"),
+                "state_class": state.attributes.get("state_class"), "value": state.state}
+
+    current = hass.states.get(source.entity_id)
+    if current:
+        # HA rozlišuje poslední report od poslední změny hodnoty. U živého
+        # odečtu je report správný čas i v době beze změny průtoku.
+        reports.append(report(current, getattr(current, "last_reported", None) or current.last_updated))
+    if "recorder" in hass.config.components and left < right:
+        def read():
+            states = get_significant_states(
+                hass, left, right, entity_ids=[source.entity_id], include_start_time_state=False,
+                significant_changes_only=False, minimal_response=False,
+            )
+            return [report(state, state.last_updated) for state in states.get(source.entity_id, [])]
+
+        reports.extend(await get_instance(hass).async_add_executor_job(read))
+    for row in place["samples"]:
+        if row.get("entity") != entity or row.get("segment") != segment:
+            continue
+        if not left <= instant(row["at"]) <= right:
+            continue
+        if row.get("value") is None or row.get("continuity") is False:
+            reports.append({"at": row["at"], "value": None})
+        elif row.get("original_unit") in PULSE_UNITS:
+            archived_factor = decimal(row.get("volume_per_unit_m3"), optional=True)
+            if archived_factor and archived_factor == factor:
+                reports.append({**row, "unit": row["original_unit"],
+                                "value": decimal(row["value"]) / archived_factor})
+        elif row.get("unit") in VOLUME_UNITS:
+            # Starší importy mohly zdědit umělý čas začátku dotazu.
+            if row.get("time_basis") != "reported" or row.get("counter_report") is True:
+                reports.append(row)
+        elif row.get("unit") in PULSE_UNITS:
+            reports.append(row)
+    result = pair_counter([row for row in reports if left <= instant(row["at"]) <= right], at, factor)
+    return {**result, "entity": entity, "segment": segment}
 
 
 async def async_read_history(coordinator, place_id, start, end, job_cursor=None):
@@ -66,6 +125,7 @@ async def async_read_history(coordinator, place_id, start, end, job_cursor=None)
             left,
             right,
             entity_ids=[source.entity_id],
+            include_start_time_state=False,
             significant_changes_only=False,
             minimal_response=False,
         )
@@ -80,6 +140,7 @@ async def async_read_history(coordinator, place_id, start, end, job_cursor=None)
                 "value": state.state if state.state not in ("unknown", "unavailable") else None,
                 "continuity": True,
                 "time_basis": "reported",
+                "counter_report": True,
             }
             samples.append(sample)
         rows = statistics.get(source.entity_id, [])
@@ -94,6 +155,7 @@ async def async_read_history(coordinator, place_id, start, end, job_cursor=None)
             for sample in samples:
                 sample["original_unit"] = sample["unit"]
                 sample["unit"] = "m³"
+                sample["volume_per_unit_m3"] = str(factor)
                 if sample["value"] is not None:
                     sample["value"] = str(decimal(sample["value"]) * factor)
         return rows, samples, unit, factor

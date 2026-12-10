@@ -11,6 +11,7 @@ from .accounting import active_versions, calculate, invoice_settlement
 from .billing import billing_view
 from .common import DataError, instant, local_day, wire
 from .live import anchor_comparisons
+from .meter_check import meter_check_summary
 from .metering import Reading, active_readings, consumption_intervals, current_state
 from .orientational import reading_increment_comparison
 from .own_billing import own_billing_view
@@ -57,6 +58,11 @@ def evaluate_place(place_id: str, place: dict, zone: str, now: datetime | None =
         result["reading_increment_comparison"] = reading_increment_comparison(place_id, place, now, zone)
     except DataError:
         result["reading_increment_comparison"] = None
+    try:
+        result["meter_check_summary"] = meter_check_summary(place, zone)
+    except DataError:
+        # Nepoužitelná starší historie čítače nesmí odstavit výpočet salda.
+        result["meter_check_summary"] = {"quality": "unavailable", "reason": "meter_check_history_invalid"}
     if (
         mnd
         and len(

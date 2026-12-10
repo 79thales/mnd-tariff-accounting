@@ -5,6 +5,7 @@ nepoužívají; původní stavy cizího senzoru nesmí místní účetnictví m�
 """
 
 from collections.abc import Mapping
+from decimal import Decimal
 
 import pytest
 from homeassistant.components.lovelace import LOVELACE_DATA
@@ -312,6 +313,58 @@ async def test_confirmed_history_binding_follows_registry_ids_and_invalidates_on
     assert not history_binding_matches({**settings, "history_unit_m3": "0.02"})
     assert not history_binding_matches({**settings, "segment": "new-meter"})
     await hass.config_entries.async_unload(selected.entry_id)
+
+
+async def test_meter_check_uses_raw_ha_report_and_keeps_accounting_untouched(hass, hass_ws_client):
+    """Živý stav Shelly i opakované uložení projdou skutečným WS rozhraním."""
+    entry = await ready(hass)
+    coordinator = entry.runtime_data
+    source_entry = MockConfigEntry(domain="test", data={})
+    source_entry.add_to_hass(hass)
+    registry = er.async_get(hass)
+    volume = registry.async_get_or_create("sensor", "test", "check-volume", config_entry=source_entry)
+    pulses = registry.async_get_or_create("sensor", "test", "check-pulses", config_entry=source_entry)
+    attributes = {"unit_of_measurement": "pulse", "state_class": "total_increasing"}
+    hass.states.async_set(volume.entity_id, "17", {**attributes, "unit_of_measurement": "m3"})
+    hass.states.async_set(pulses.entity_id, "1700", attributes)
+    await coordinator.async_edit(
+        PLACE, "settings",
+        {"source_mode": "sensor", "source_entity": volume.entity_id, "source_registry_id": volume.id,
+         "history_source_entity": pulses.entity_id, "history_registry_id": pulses.id,
+         "history_unit_m3": "0.01", "segment": "meter-a"},
+        coordinator.repository.data["revision"],
+    )
+    initial = coordinator.repository.data["places"][PLACE]
+    client = await hass_ws_client(hass)
+
+    async def request(message_id, action, payload):
+        await client.send_json({
+            "id": message_id, "type": DOMAIN + "/command", "action": action,
+            "entry_id": entry.entry_id, "place": PLACE, "payload": payload,
+        })
+        response = await client.receive_json()
+        assert response["success"], response
+        return response["result"]
+
+    for message_id, counter, physical in ((1, "1700", "100"), (2, "2750", "110")):
+        hass.states.async_set(pulses.entity_id, counter, attributes)
+        at = hass.states.get(pulses.entity_id).last_reported.isoformat()
+        record = {"at": at, "physical": physical, "meter": "meter-a"}
+        await request(message_id, "edit", {
+            "section": "meter_check", "record": record, "revision": coordinator.repository.data["revision"],
+        })
+    await request(3, "edit", {
+        "section": "meter_check", "record": record, "revision": coordinator.repository.data["revision"],
+    })
+    detail = await request(4, "detail", {})
+    points = detail["place"]["meter_checks"]
+    assert [(p["counter"], p["entity"], p["quality"]) for p in points] == [
+        ("1700", pulses.id, "exact"), ("2750", pulses.id, "exact"),
+    ]
+    assert Decimal(detail["result"]["meter_check_summary"]["difference_percent"]) == 5
+    for key in ("settings", "readings", "invoices", "events", "calibrations"):
+        assert detail["place"].get(key) == initial.get(key)
+    await hass.config_entries.async_unload(entry.entry_id)
 
 
 async def test_service_rejects_non_admin_context(hass, hass_read_only_user):

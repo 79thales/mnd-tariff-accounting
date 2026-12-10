@@ -8,6 +8,7 @@ import copy
 from .accounting import ROLES, active_versions
 from .common import DataError, day, decimal, fingerprint, identity, instant, period, wire
 from .forecast import add_snapshot
+from .meter_check import validate_check
 from .metering import Reading, active_readings
 
 SCHEMA_VERSION = 1
@@ -37,7 +38,8 @@ def empty_archive(account: str) -> dict:
 
 
 def new_place(name: str = "") -> dict:
-    return {**{key: [] for key in SECTIONS}, "name": name, "settings": {}, "coverage": None}
+    return {**{key: [] for key in SECTIONS}, "name": name, "settings": {}, "coverage": None,
+            "meter_checks": []}
 
 
 def validate_archive(data: dict, account: str):
@@ -99,6 +101,16 @@ def validate_archive(data: dict, account: str):
         if any(row.place != place for row in rows):
             raise DataError("supply_point_mismatch")
         active_readings(rows)
+        # Kontrolní body jsou volitelné i ve starších zálohách verze 1.
+        checks = content.get("meter_checks", [])
+        if not isinstance(checks, list):
+            raise DataError("invalid_meter_check")
+        for check in checks:
+            validate_check(check, place)
+        if len({check["id"] for check in checks}) != len(checks) or len({
+            instant(check["at"]) for check in checks
+        }) != len(checks):
+            raise DataError("duplicate_meter_check")
         active_versions(content["events"])
         active_versions(content["invoices"])
         for section in ("events", "invoices", "tariffs", "conversions"):
