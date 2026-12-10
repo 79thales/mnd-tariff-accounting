@@ -205,18 +205,20 @@ def edit_place(data, *, place_id, section, record, now: datetime, zone: str):
         place["readings"], _ = merge_records(place["readings"], [record])
     elif section == "meter_check":
         # Hodnotu a čas reportu odvozuje server, formulář dodává jen fyzický
-        # odečet. Záznam je vedlejší doklad a nemění kalibraci ani účetnictví.
+        # odečet. Před validací použijeme stejné ISO časy jako v záloze.
+        # Záznam je vedlejší doklad a nemění kalibraci ani účetnictví.
+        record = wire(record)
         validate_check(record, place_id)
         final_report = record.get("confirmed_to") or record["report_at"]
         if max(instant(record["at"]), instant(final_report)) > instant(now):
             raise DataError("future_reading")
         checks = place.get("meter_checks", [])
         old = next((row for row in checks if row["id"] == record["id"]), None)
-        if old is not None and old == wire(record):
+        if old is not None and old == record:
             return {"saved": True}
         if any(instant(row["at"]) == instant(record["at"]) for row in checks):
             raise DataError("duplicate_meter_check")
-        place["meter_checks"], _ = merge_records(checks, [wire(record)])
+        place["meter_checks"], _ = merge_records(checks, [record])
     elif section == "calibration":
         _fields(
             record,
