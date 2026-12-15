@@ -190,6 +190,8 @@ async def websocket_command(hass, connection, msg):
                     f"/config/devices/device/{device.id}" if device else "/config/devices"
                 )
                 visible = result["place"]
+                # Detail poskytuje jen časovou řadu právě vyhodnoceného období.
+                visible.pop("forecast_days", None)
                 # Cache protokolu není součást běžného čtecího UI. Historie
                 # vrací pouze normalizované doklady a stav jejich pokrytí.
                 for kind in ("advances", "invoices"):

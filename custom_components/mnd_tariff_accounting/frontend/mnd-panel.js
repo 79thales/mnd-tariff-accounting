@@ -728,6 +728,54 @@ class MndSurface extends Base {
       `${this.number(lower,unit)} – ${this.number(upper,unit)}`;
     return `<section><h2>${this.text("Srovnání mezi fyzickými odečty")}</h2><p>${this.dateText(v.from_at||v.from,Boolean(v.from_at))} → ${this.dateText(v.to_at||v.to,Boolean(v.to_at))}</p><p>${this.text("Fyzický přírůstek")} · ${this.number(v.physical_m3,"m³")}</p><p>${this.text("Měření HA")} · ${range(v.ha_min_m3,v.ha_max_m3,"m³")}</p><p>${this.text("HA minus fyzický přírůstek")} · ${range(v.difference_min_m3,v.difference_max_m3,"m³")}${v.difference_min_percent!=null?` (${range(v.difference_min_percent,v.difference_max_percent,"%")})`:""}</p><p class="muted">${this.text(v.quality==="bounded"?"Rozpětí obsahuje nejistotu hraničních dnů.":"Časové hranice nebo pokrytí měření nejsou úplné.")}</p></section>`;
   }
+  dailyTrend(){
+    // Částky spočítal server jako Decimal. Čísla JS slouží jen pro souřadnice.
+    // Přerušené dny nespojujeme a nulový výsledek má vlastní bod.
+    const r=this._detail?.result||{}, {days=[],changes={}}=r.trend||{};
+    const en=this._hass?.language?.startsWith("en"), t=(cs,eng)=>en?eng:cs;
+    const series=[["own","var(--primary-color)",t("Vlastní","Local")],["mnd","#d97706","MND"]];
+    const values=days.flatMap(row=>series.map(([key])=>row[key])).filter(v=>v!=null).map(Number);
+    const low=Math.min(0,...values), high=Math.max(0,...values);
+    const x=row=>16+568*(Date.parse(row.date)-Date.parse(days[0].date))/Math.max(86400000,Date.parse(days.at(-1).date)-Date.parse(days[0].date));
+    const y=v=>154-140*(Number(v)-low)/(high-low||1);
+    const plot=series.map(([key,color,label])=>days.map((row,i)=>{
+      if(row[key]==null)return "";
+      const prev=days[i-1], join=prev?.[key]!=null&&Date.parse(row.date)-Date.parse(prev.date)===86400000;
+      return `<g fill="${color}">${join?`<line stroke="${color}" stroke-width="2" x1="${x(prev)}" y1="${y(prev[key])}" x2="${x(row)}" y2="${y(row[key])}"/>`:""}<circle cx="${x(row)}" cy="${y(row[key])}" r="3"><title>${esc(row.date)} · ${label} · ${this.number(row[key],"Kč")}</title></circle></g>`;
+    }).join("")).join("");
+    const delta=(key,label)=>changes[key]==null?"":`<p>${label} · ${Number(changes[key])>0?"+":""}${this.number(changes[key],"Kč")}</p>`;
+    const last=days.at(-1), before=days.at(-2);
+    const quality=r.meter_check_summary;
+    return `<section class="daily-trend"><h2>${t("Vývoj vyúčtování","Balance trend")}</h2>
+      <p>${t("První výhled každého dne a aktuální výpočet. Kladné saldo je přeplatek.","First estimate each day and current calculation. Positive means credit.")}</p>
+      ${last?series.map(([key,color,label])=>`<strong style="color:${color}">● ${label}</strong> ${this.number(last[key],"Kč")}`).join(" · "):""}
+      ${days.length>1?`<svg viewBox="0 0 600 180" width="100%" role="img" aria-label="${t("Saldo v Kč","Balance in CZK")}"><path stroke="currentColor" opacity=".35" d="M16 ${y(0)}H584"/>${plot}</svg><p>${esc(days[0].date)} — ${esc(last.date)} · ${this.number(low,"Kč")} … ${this.number(high,"Kč")}</p>`:""}
+      <h3>${t("Od včerejšího prvního výhledu","Since yesterday’s first estimate")}</h3>
+      ${changes.own==null&&changes.mnd==null?t("Chybí srovnatelné denní údaje.","No comparable daily data."):""}
+      ${delta("own",t("Vlastní saldo","Local balance"))}
+      ${changes.own!=null?delta("payments",t("Vliv očekávaných plateb","Expected payments impact"))+delta("cost",t("Vliv nákladů","Cost impact")):""}
+      ${delta("mnd",t("Saldo MND","MND balance"))}
+      ${changes.own!=null&&before?.reading_date!==last?.reading_date?t("Změnilo se datum posledního odečtu MND.","Latest reading date changed."):""}
+      <h3>${t("Kvalita dat","Data quality")}</h3>
+      <p>${t("Dny se snímkem včetně dneška","Days with estimates including today")} · ${days.length} · ${t("Poslední odečet MND","Last MND reading")} · ${esc(r.latest_mnd_date||"—")}</p>
+      <p>${t("Použité měření HA nebo fyzický odečet","Measurement used")} · ${esc(r.own_billing?.measured_at||"—")}</p>
+      <p>${t("Kontrola plynoměru","Meter check")} · ${this.checkLabel(quality)}</p></section>`;
+  }
+  checkLabel(row){
+    // Přesnost párování nevyjadřuje úplnost celé historie.
+    const en=this._hass?.language?.startsWith("en");
+    if(row?.gap_detected)return en?"Gaps in history":"Mezery v historii";
+    if(row?.quality==="paired")return en?"Paired":"Spárováno";
+    if(row?.quality==="approximate")return en?"Approximate":"Orientační";
+    return en?"Unavailable":"Nedostupné";
+  }
+  intervalTable(){
+    const rows=this._detail?.result?.check_intervals||[];
+    if(rows.length<2)return "";
+    const en=this._hass?.language?.startsWith("en");
+    return `<h3>${en?"HA minus meter by interval":"Rozdíl HA minus plynoměr podle intervalu"}</h3>
+      <div class="scroll"><table><tbody>${rows.map(row=>`<tr><td>${esc(row.start)} → ${esc(row.end)}</td><td>${this.number(row.difference_m3,"m³")}</td><td>${this.number(row.difference_percent,"%")}</td><td>${this.checkLabel(row)}</td></tr>`).join("")}</tbody></table></div>`;
+  }
   meterCheckDetails(){
     /* Čtecí detail používá jediný serverový výpočet a původní časy záznamů.
      * Chybějící rozdíl zůstává pomlčka. Správa je u konkrétního místa. */
@@ -747,7 +795,7 @@ class MndSurface extends Base {
        <p>${this.text("Přírůstek čítače HA")} · ${this.number(result.ha_m3,"m³")}</p>
        <p><strong>${this.text("Rozdíl HA minus plynoměr")} · ${this.number(result.difference_m3,"m³")}</strong>${result.difference_percent!=null?` (${this.number(result.difference_percent,"%")})`:""}</p>
        ${coverage}<p class="muted">${this.text(result.quality==="approximate"?"Výsledek je orientační. Časy reportů se liší nebo historie obsahuje mezery či známky výpadku.":"Přírůstky vycházejí ze spárovaných stavů. Dostupná historie může zachytit jen zaznamenané výpadky a resety.")}</p>`;
-    return `<section class="meter-check"><h2>${this.text("Kontrola plynoměru a čítače HA")}</h2>${comparison}${rows?`<div class="scroll"><table><thead><tr>${headers.map(h=>`<th>${this.text(h)}</th>`).join("")}</tr></thead><tbody>${rows}</tbody></table></div>`:""}<p><a href="${esc(this.editorUrl("meter_check"))}">${this.text("Otevřít kontrolu v konfiguraci místa")}</a></p></section>`;
+    return `<section class="meter-check"><h2>${this.text("Kontrola plynoměru a čítače HA")}</h2>${comparison}${this.intervalTable()}${rows?`<div class="scroll"><table><thead><tr>${headers.map(h=>`<th>${this.text(h)}</th>`).join("")}</tr></thead><tbody>${rows}</tbody></table></div>`:""}<p><a href="${esc(this.editorUrl("meter_check"))}">${this.text("Otevřít kontrolu v konfiguraci místa")}</a></p></section>`;
   }
   boilerDetails(){
     const s=this._detail?.place.settings||{},b=this._detail?.result.boiler||{},e=b.electricity||{};
@@ -828,7 +876,7 @@ class MndSurface extends Base {
       if(this._tab==="editor"||this._config?.admin_link)return `<section><h2>Konfigurace odběrného místa</h2><a href="${esc(this._detail.device_url||"/config/devices")}">Otevřít zařízení MND v Nastavení</a></section>`;
       if(this._tab==="history")return this.financeMarkup();
       if(this._tab==="accounting")return this.configurationHelp()+(this._detail?.result?.billing?.confirmed_invoice?"":`<section class="own-billing" data-own-billing="detail">${this.ownBillingContent()}</section>`)+this.balanceHistory()+this.billingSummary()+this.cashChart()+this.financeMarkup();
-      if(this._tab==="forecasts")return this.chart()+`<section><h2>Ověřená porovnání prognóz</h2>${table(p.comparisons||[],[["from","Od"],["to","Do"],["difference","Odchylka MWh"],["percentage","Odchylka %"]])}<p>Porovnání vyžaduje dokončené shodné období a doloženou energetickou bázi. Průběžná spotřeba není chyba celoroční predikce.</p></section>`;
+      if(this._tab==="forecasts")return this.dailyTrend()+this.chart()+`<section><h2>Ověřená porovnání prognóz</h2>${table(p.comparisons||[],[["from","Od"],["to","Do"],["difference","Odchylka MWh"],["percentage","Odchylka %"]])}<p>Porovnání vyžaduje dokončené shodné období a doloženou energetickou bázi. Průběžná spotřeba není chyba celoroční predikce.</p></section>`;
       if(this._tab==="readings")return this.boilerDetails()+this.monthlyChart()+this.meterCheckDetails()+this.readingComparison()+`<section><h2>Historie odečtů</h2>${table(p.readings,[["date","Den"],["value","m³"],["source","Zdroj"],["method","Metoda"]])}</section><section><h2>Porovnání senzoru s odečtem MND</h2>${table(this._detail.result.meter_comparisons||[],[["date","Den"],["expected","Senzor m³"],["actual","MND m³"],["difference","Rozdíl m³"],["percentage","Rozdíl %"],["reason","Stav porovnání"]])}</section>`;
     }
     switch(this._tab){

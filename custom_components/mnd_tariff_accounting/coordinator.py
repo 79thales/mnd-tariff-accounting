@@ -796,6 +796,32 @@ class MndCoordinator(DataUpdateCoordinator):
                             "reason": str(err),
                         }
                 if revision == self.repository.data["revision"]:
+                    # Zapisujeme nejvýše první výhled za místní den a období.
+                    # Při restartu jej poznáme v archivu. Změna revize během
+                    # čekání na zámek vyžaduje nový výpočet nad novými vstupy.
+                    pending = {}
+                    for key, value in results.items():
+                        days = value.get("trend", {}).get("days", [])
+                        if not days:
+                            continue
+                        point = days[-1]
+                        saved = snapshot["places"][key].get("forecast_days", [])
+                        if not any(all(r[k] == point[k] for k in ("from", "to", "date"))
+                                   for r in saved):
+                            pending[key] = point
+                    if pending:
+                        def save_days(data):
+                            for key, point in pending.items():
+                                data["places"][key].setdefault("forecast_days", []).append(point)
+
+                        try:
+                            await self.repository.transact(save_days, expected_revision=revision)
+                        except DataError as err:
+                            if str(err) == "revision_changed":
+                                continue
+                            raise
+                        for value in results.values():
+                            value["archive_revision"] = revision + 1
                     # Repairs vysvětluje problém relace, nikoli zákaznické
                     # hodnoty. Archiv i dostupné místní entity zůstávají aktivní.
                     issue = f"cloud_{self.entry.entry_id}"

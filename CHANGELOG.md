@@ -21,6 +21,18 @@
   the MND integration and open its HACS repository, with installation and
   restart prerequisites. The existing alpha tag and installer are unchanged.
 
+## 1.1.0 — denní vývoj vyúčtování
+
+### Čeština
+
+- Prognózy zobrazují první dostupný výhled dne pro dané období a dnešní živý výpočet. Změnu vlastního salda rozkládají na vliv očekávaných plateb a nákladů. Sběr začíná po aktualizaci.
+- Přibyl přehled kvality dat a až 12 intervalů kontroly plynoměru. Původní graf Recorderu zůstává v účetnictví.
+
+### English
+
+- Forecasts show each day's first available estimate for the billing period and today's live result. Local balance changes are split into expected payments and costs. Collection starts after the update.
+- Added data quality information and up to 12 meter check intervals. Accounting retains the Recorder chart.
+
 ## 1.0.5 — kontrola plynoměru proti čítači HA
 
 ### Čeština

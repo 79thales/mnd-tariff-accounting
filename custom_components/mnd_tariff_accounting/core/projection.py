@@ -11,11 +11,11 @@ from .accounting import active_versions, calculate, invoice_settlement
 from .billing import billing_view
 from .common import DataError, instant, local_day, wire
 from .live import anchor_comparisons
-from .meter_check import meter_check_summary
 from .metering import Reading, active_readings, consumption_intervals, current_state
 from .orientational import reading_increment_comparison
 from .own_billing import own_billing_view
 from .temporal_accounting import boundary
+from .trends import check_intervals, daily_point, timeline
 
 
 def evaluate_place(place_id: str, place: dict, zone: str, now: datetime | None = None) -> dict:
@@ -59,7 +59,12 @@ def evaluate_place(place_id: str, place: dict, zone: str, now: datetime | None =
     except DataError:
         result["reading_increment_comparison"] = None
     try:
-        result["meter_check_summary"] = meter_check_summary(place, zone)
+        intervals = check_intervals(place, zone)
+        result["check_intervals"] = intervals
+        result["meter_check_summary"] = (
+            {k: v for k, v in intervals[0].items() if k not in ("start", "end")}
+            if intervals else None
+        )
     except DataError:
         # Nepoužitelná starší historie čítače nesmí odstavit výpočet salda.
         result["meter_check_summary"] = {"quality": "unavailable", "reason": "meter_check_history_invalid"}
@@ -181,6 +186,7 @@ def evaluate_place(place_id: str, place: dict, zone: str, now: datetime | None =
         )
     except DataError as error:
         result["own_billing"] = {"status": "incomplete", "reason": str(error), "balance_czk": None}
+    result["trend"] = timeline(place, daily_point(result, now))
     if not settings.get("period_from") or not settings.get("period_to"):
         return wire(result)
     intervals = consumption_intervals(readings, place_id)

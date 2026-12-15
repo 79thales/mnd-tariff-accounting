@@ -10,6 +10,7 @@ from .common import DataError, day, decimal, fingerprint, identity, instant, per
 from .forecast import add_snapshot
 from .meter_check import validate_check
 from .metering import Reading, active_readings
+from .trends import validate_days
 
 SCHEMA_VERSION = 1
 SECTIONS = (
@@ -102,6 +103,7 @@ def validate_archive(data: dict, account: str):
             raise DataError("supply_point_mismatch")
         active_readings(rows)
         # Kontrolní body jsou volitelné i ve starších zálohách verze 1.
+        validate_days(content.get("forecast_days", []))
         checks = content.get("meter_checks", [])
         if not isinstance(checks, list):
             raise DataError("invalid_meter_check")
