@@ -331,7 +331,16 @@ def _priced_part(periods, gaps, energy, weights=None):
                     date = left + timedelta(days=i)
                     if date not in weights:
                         return None
-                    weight += decimal(weights[date], nonnegative=True)
+                    # Vypočtený průměr (např. 1/3 m³) může mít 28 platných
+                    # číslic. Limit 24 desetinných míst chrání externí vstupy,
+                    # interní Decimal zachováme beze ztráty přesnosti.
+                    value = weights[date]
+                    if isinstance(value, Decimal):
+                        if not value.is_finite() or value < 0 or value > Decimal("1e20"):
+                            raise DataError("invalid_number")
+                        weight += value
+                    else:
+                        weight += decimal(value, nonnegative=True)
             total += weight
             weighted += rate * weight
         if cursor != end:

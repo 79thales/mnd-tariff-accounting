@@ -21,6 +21,18 @@
   the MND integration and open its HACS repository, with installation and
   restart prerequisites. The existing alpha tag and installer are unchanged.
 
+## 1.1.2 — přesnost sezonního výhledu
+
+### Čeština
+
+- Opravena nedostupnost vlastního výhledu při rozdělení mezi ceníky s dlouhými desetinnými průměry. Zachována kontrola vstupních údajů i zaokrouhlení konečné částky.
+- Obsahuje také podporu navazujících ceníků a odlišení chyb dokumentů od přihlášení z verze 1.1.1.
+
+### English
+
+- Preserve full internal precision for seasonal weights across tariff changes to restore local projections. Input validation and final currency rounding are unchanged.
+- Includes consecutive tariff support and separate document errors from 1.1.1.
+
 ## 1.1.1 — navazující ceníky MND
 
 ### Čeština

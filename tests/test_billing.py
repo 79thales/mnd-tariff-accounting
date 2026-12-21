@@ -110,6 +110,11 @@ class TariffPeriodTests(unittest.TestCase):
         result = cost_evidence(*args, {self.today: 1, self.tomorrow: 3})
         self.assertEqual(result["known_cost_czk"], 200)
         self.assertEqual(result["forecast_cost_czk"], 900)
+        # Reálné měsíční průměry i zlomek zbývajícího dne bývají periodické.
+        fractional = {self.today: Decimal(1) / 3, self.tomorrow: Decimal(1)}
+        self.assertEqual(cost_evidence(*args, fractional)["forecast_cost_czk"], 900)
+        with self.assertRaises(DataError):
+            cost_evidence(*args, {**fractional, self.today: Decimal("NaN")})
         self.assertEqual(cost_evidence(*args)["forecast_cost_czk"], 800)
         self.assertIn("tariff_energy_prorated", cost_evidence(*args)["warnings"])
         price["periods"].pop()
