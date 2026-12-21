@@ -506,7 +506,13 @@ class MndCoordinator(DataUpdateCoordinator):
         PDF zůstávají soukromá; čtení nepotvrzuje ruční účetní knihu.
         """
         from .core.billing import select_period
-        from .core.mnd_documents import current_price, invoice_from_text, pdf_text, tariff_from_text
+        from .core.mnd_documents import (
+            current_price,
+            invoice_from_text,
+            pdf_text,
+            tariff_from_text,
+            tariff_periods,
+        )
 
         place = self.repository.data["places"][place_id]
         evidence = place.get("portal_evidence", {})
@@ -517,7 +523,8 @@ class MndCoordinator(DataUpdateCoordinator):
             return []
         latest = max(invoices, key=lambda r: r["to_inclusive"])
         zone = await async_configured_time_zone(self.hass)
-        period = select_period(place, local_day(dt_util.utcnow(), zone))
+        today = local_day(dt_util.utcnow(), zone)
+        period = select_period(place, today)
         selected = [latest] + [
             r
             for r in invoices
@@ -530,12 +537,18 @@ class MndCoordinator(DataUpdateCoordinator):
         context = fingerprint(
             [
                 [r["revision"] for r in selected],
+                # Změna účinnosti vyvolá nový výběr i při shodném seznamu PDF.
+                "tariff_periods_v1",
+                [str(doc.get("PRICE_DATE_FROM") or "")[:10] <= today.isoformat()
+                 for doc in current],
                 current,
                 details.get("BusinessAlgorithm"),
                 details.get("CPE_CONS_AVE_YEAR"),
             ]
         )
-        if place.get("billing_documents_context") == context:
+        if (place.get("billing_documents_context") == context
+                and not evidence.get("errors", {}).get("billing_documents")
+                and day(place["price_evidence"]["from"]) <= today < day(place["price_evidence"]["to"])):
             return []
         at = dt_util.utcnow().isoformat()
         try:
@@ -576,29 +589,35 @@ class MndCoordinator(DataUpdateCoordinator):
 
                 await self.repository.transact(save_invoice)
                 parsed_invoices.append(invoice)
-            if len(current) != 1 or not details.get("CPE_CONS_AVE_YEAR"):
+            if not current or not details.get("CPE_CONS_AVE_YEAR"):
                 raise DataError("mnd_current_tariff_unavailable")
             source = place["settings"]["portal"]
-            content, name = await self.portal.download_contract(
-                source["cp_id"], source["contract_id"], current[0]
-            )
-            text = await self.hass.async_add_executor_job(pdf_text, content)
-            parsed = await self.hass.async_add_executor_job(
-                tariff_from_text, text, details["CPE_CONS_AVE_YEAR"]
-            )
-            price = await self.hass.async_add_executor_job(
-                current_price, details, current[0], parsed, parsed_invoices[0]
-            )
-            sha = await self.hass.async_add_executor_job(put_artifact, self.artifact_root, content)
+            rows, artifacts = [], []
+            # V rámci jediného běhu cloudu ověříme všechna PDF PRNOW.
+            # Při chybě zůstane poslední úplná sada cen včetně původních časů.
+            for document in current:
+                content, name = await self.portal.download_contract(
+                    source["cp_id"], source["contract_id"], document
+                )
+                text = await self.hass.async_add_executor_job(pdf_text, content)
+                parsed = await self.hass.async_add_executor_job(
+                    tariff_from_text, text, details["CPE_CONS_AVE_YEAR"]
+                )
+                price = await self.hass.async_add_executor_job(
+                    current_price, details, document, parsed, parsed_invoices[0]
+                )
+                sha = await self.hass.async_add_executor_job(put_artifact, self.artifact_root, content)
+                rows.append((document, {**price, "artifact": sha, "acquired_at": at}))
+                artifacts.append({"id": sha, "filename": name, "source": "mnd", "acquired_at": at})
+            bundle = tariff_periods(rows, today)
 
             def save_price(data):
                 item = data["places"][place_id]
-                item["price_evidence"] = {**price, "artifact": sha, "acquired_at": at}
+                item["price_evidence"] = bundle
                 item["billing_documents_context"] = context
-                if not any(a["id"] == sha for a in item["artifacts"]):
-                    item["artifacts"].append(
-                        {"id": sha, "filename": name, "source": "mnd", "acquired_at": at}
-                    )
+                for artifact in artifacts:
+                    if not any(a["id"] == artifact["id"] for a in item["artifacts"]):
+                        item["artifacts"].append(artifact)
                 item.setdefault("portal_evidence", {}).setdefault("errors", {}).pop(
                     "billing_documents", None
                 )
@@ -825,6 +844,15 @@ class MndCoordinator(DataUpdateCoordinator):
                     # Repairs vysvětluje problém relace, nikoli zákaznické
                     # hodnoty. Archiv i dostupné místní entity zůstávají aktivní.
                     issue = f"cloud_{self.entry.entry_id}"
+                    # Neúplný přenos a chyba ceníku nevyžadují nové heslo.
+                    issue_key = "cloud_unavailable"
+                    if self.cloud_status == "partial":
+                        issue_key = "cloud_partial"
+                        if any(p.get("portal_evidence", {}).get("errors", {}).get(
+                            "billing_documents", {}).get("reason", "").startswith(
+                                ("mnd_tariff_", "mnd_current_tariff", "mnd_price_", "mnd_discount_")
+                            ) for p in snapshot["places"].values()):
+                            issue_key = "tariff_unavailable"
                     if self.cloud_status not in ("connected", "not_connected"):
                         ir.async_create_issue(
                             self.hass,
@@ -832,7 +860,7 @@ class MndCoordinator(DataUpdateCoordinator):
                             issue,
                             is_fixable=False,
                             severity=ir.IssueSeverity.WARNING,
-                            translation_key="cloud_unavailable",
+                            translation_key=issue_key,
                             translation_placeholders={"reason": self.cloud_status},
                         )
                     else:

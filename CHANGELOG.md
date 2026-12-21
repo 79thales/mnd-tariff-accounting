@@ -21,6 +21,20 @@
   the MND integration and open its HACS repository, with installation and
   restart prerequisites. The existing alpha tag and installer are unchanged.
 
+## 1.1.1 — navazující ceníky MND
+
+### Čeština
+
+- Opraveno načtení více ceníků jednoho produktu. Sazby se střídají podle účinnosti. Mezery a překryvy zastaví přijetí nové sady.
+- Vlastní prognóza rozděluje budoucí energii podle sezonního profilu. Poměrné rozdělení souhrnné spotřeby podle dnů je označené jako odhad.
+- Opravy v HA rozlišují chybu ceníku, částečné načtení a problém s přihlášením.
+
+### English
+
+- Support consecutive price lists for the same product. Apply rates by effective date and reject gaps and overlaps.
+- Use seasonal weights for local projections. Flag day-based allocation of aggregate consumption as estimated.
+- Distinguish tariff errors and partial updates from sign-in issues in Repairs.
+
 ## 1.1.0 — denní vývoj vyúčtování
 
 ### Čeština

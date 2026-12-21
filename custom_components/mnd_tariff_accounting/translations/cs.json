@@ -4,6 +4,14 @@
     "cloud_unavailable": {
       "title": "Připojení MND vyžaduje pozornost",
       "description": "Důvod: {reason}. Poslední přijatá data zůstávají v archivu. Otevřete panel MND, zkontrolujte historii a případně obnovte přihlášení v nastavení integrace."
+    },
+    "tariff_unavailable": {
+      "title": "Ceník MND nelze ověřit",
+      "description": "Zkontrolujte platnost ceníků ve smluvních dokumentech MND. Archiv obsahuje poslední přijaté podklady. Stav {reason} nevyžaduje změnu hesla."
+    },
+    "cloud_partial": {
+      "title": "Část podkladů MND se nenačetla",
+      "description": "Stav {reason}. Zkontrolujte historii v panelu MND. Poslední přijatá data zůstávají v archivu."
     }
   },
   "config": {

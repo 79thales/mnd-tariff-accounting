@@ -170,6 +170,51 @@ def invoice_from_text(text, expected_place, row):
     return wire(result)
 
 
+def tariff_periods(rows, today):
+    """Seřadí ověřená PDF stejné smlouvy. Hranice do je interně výlučná.
+
+    Jediný starší dokument bez dat portálu lze datovat z PDF. Při souběhu
+    musí datum účinnosti odpovídat PDF a smlouva i produkt musí souhlasit.
+    Mezery ani překryvy nespravujeme pořadím dokumentů v odpovědi.
+    """
+    if not rows:
+        raise DataError("mnd_current_tariff_unavailable")
+    periods = []
+    identity = None
+    for doc, price in rows:
+        if doc.get("TYPE") != "PRNOW" or not price.get("verified"):
+            raise DataError("mnd_price_scope_unverified")
+        key = (doc.get("CONT_DATE_FROM"), doc.get("PRICE_TYPE"))
+        if identity and identity != key:
+            raise DataError("mnd_tariff_product_mismatch")
+        identity = key
+        start = day(price["from"])
+        if doc.get("PRICE_DATE_FROM"):
+            if max(day(doc["PRICE_DATE_FROM"][:10]), day(doc["CONT_DATE_FROM"][:10])) != start:
+                raise DataError("mnd_tariff_date_mismatch")
+        elif len(rows) > 1:
+            raise DataError("mnd_tariff_validity_missing")
+        limits = [day(price["regulatory_to"])]
+        if price.get("to"):
+            limits.append(day(price["to"]))
+        for field in ("PRICE_DATE_TO", "CONT_DATE_TO"):
+            if doc.get(field):
+                limits.append(day(doc[field][:10]) + timedelta(days=1))
+        if min(limits) <= start:
+            raise DataError("mnd_tariff_date_mismatch")
+        periods.append({**price, "to": min(limits).isoformat()})
+    periods.sort(key=lambda p: p["from"])
+    for left, right in zip(periods, periods[1:]):
+        if left["to"] > right["from"]:
+            raise DataError("mnd_tariff_overlap")
+        if left["to"] < right["from"]:
+            raise DataError("mnd_tariff_gap")
+    active = [p for p in periods if day(p["from"]) <= today < day(p["to"])]
+    if not active:
+        raise DataError("mnd_current_tariff_unavailable")
+    return {**active[0], "periods": periods}
+
+
 def current_price(details, document, parsed, invoice):
     """Složí skutečný smluvní produkt, regulované složky a doloženou slevu.
 

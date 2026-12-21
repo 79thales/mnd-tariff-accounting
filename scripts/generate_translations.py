@@ -42,6 +42,16 @@ def build(language):
     return {
         "title": "MND Tariff & Accounting",
         "issues": {
+            "tariff_unavailable": {
+                "title": "Ceník MND nelze ověřit" if cs else "MND tariff could not be verified",
+                "description": "Zkontrolujte platnost ceníků ve smluvních dokumentech MND. Archiv obsahuje poslední přijaté podklady. Stav {reason} nevyžaduje změnu hesla."
+                if cs else "Check tariff validity in MND contract documents. Previously accepted data remain archived. Status {reason} does not require a password change.",
+            },
+            "cloud_partial": {
+                "title": "Část podkladů MND se nenačetla" if cs else "Some MND data could not be loaded",
+                "description": "Stav {reason}. Zkontrolujte historii v panelu MND. Poslední přijatá data zůstávají v archivu."
+                if cs else "Status {reason}. Check history in the MND panel. Previously accepted data remain archived.",
+            },
             "cloud_unavailable": {
                 "title": "Připojení MND vyžaduje pozornost"
                 if cs

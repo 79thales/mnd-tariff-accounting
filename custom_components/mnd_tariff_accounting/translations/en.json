@@ -4,6 +4,14 @@
     "cloud_unavailable": {
       "title": "MND connection needs attention",
       "description": "Reason: {reason}. Previously accepted data remain archived. Open the MND panel, check history and renew authentication in integration settings if needed."
+    },
+    "tariff_unavailable": {
+      "title": "MND tariff could not be verified",
+      "description": "Check tariff validity in MND contract documents. Previously accepted data remain archived. Status {reason} does not require a password change."
+    },
+    "cloud_partial": {
+      "title": "Some MND data could not be loaded",
+      "description": "Status {reason}. Check history in the MND panel. Previously accepted data remain archived."
     }
   },
   "config": {

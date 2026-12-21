@@ -299,7 +299,50 @@ def _unbilled(start, end, invoices):
     return [(a, b) for a, b in gaps if a < b]
 
 
-def cost_evidence(place, start, end, through, energy, forecast):
+def _priced_part(periods, gaps, energy, weights=None):
+    """Ocení pouze nefakturované úseky [od, do) sazbami Kč/MWh a Kč/měsíc.
+
+    Vlastní budoucí profil v m³ určuje poměr MWh při jediném převodu.
+    Bez profilu se souhrn mezi různými sazbami rozdělí podle počtu dnů
+    a výsledek se označí jako odhad. Chybějící den ani dvojí cena nejsou nula.
+    Zaokrouhlení provádí až volající po přičtení originálních faktur.
+    """
+    fixed = total = weighted = Decimal(0)
+    rates = set()
+    prorated = False
+    for start, end in gaps:
+        cursor = start
+        for price in periods:
+            left = max(start, day(price["from"]))
+            right = min(end, day(price["to"]), day(price["regulatory_to"]))
+            if right <= left:
+                continue
+            if left != cursor or not price.get("verified"):
+                return None
+            cursor = right
+            fixed += fixed_cost(price, left, right)
+            prorated |= bool((left.day != 1 or right.day != 1) and decimal(price["fixed_month"]))
+            rate = decimal(price["variable_mwh"])
+            rates.add(rate)
+            weight = Decimal((right - left).days)
+            if weights is not None:
+                weight = Decimal(0)
+                for i in range((right - left).days):
+                    date = left + timedelta(days=i)
+                    if date not in weights:
+                        return None
+                    weight += decimal(weights[date], nonnegative=True)
+            total += weight
+            weighted += rate * weight
+        if cursor != end:
+            return None
+    if energy < 0 or (not total and energy):
+        return None
+    variable = energy * weighted / total if total else Decimal(0)
+    return fixed + variable, len(rates) > 1 and weights is None and energy != 0, prorated
+
+
+def cost_evidence(place, start, end, through, energy, forecast, future_weights=None):
     """Originál nahradí model přesně ve svém vlastním intervalu.
 
     Pro zbytek používáme rozdíl souhrnné energie MND a fakturovaných MWh.
@@ -372,6 +415,38 @@ def cost_evidence(place, start, end, through, energy, forecast):
     if not price or not price.get("verified"):
         warnings.append("verified_price_missing")
         return result
+    if "periods" in price:
+        # Předěl skutečnosti a prognózy zachovává MWh obou částí. Nedělíme
+        # faktury ani již naměřenou energii podle budoucího profilu.
+        periods = price["periods"]
+        known = None
+        if through and start <= through <= end and energy is not None:
+            known = _priced_part(periods, _unbilled(start, through, invoices), energy - billed_energy)
+            if known is not None:
+                result.update(known_cost_czk=money(original_cost + known[0]),
+                              known_cost_complete=True, known_cost_estimated=known[1] or known[2])
+                if known[1]:
+                    warnings.append("tariff_energy_prorated")
+                if known[2]:
+                    warnings.append("fixed_calendar_proration_assumed")
+        if forecast is None:
+            return result
+        if known is not None:
+            future = _priced_part(periods, [(through, end)], forecast - energy, future_weights)
+            base = original_cost + known[0]
+        elif through and energy is not None:
+            future = None
+        else:
+            future = _priced_part(periods, gaps, forecast - billed_energy)
+            base = original_cost
+        if future is None:
+            warnings.append("price_period_not_covered")
+        else:
+            result["forecast_cost_czk"] = money(base + future[0])
+            if future[1] and "tariff_energy_prorated" not in warnings:
+                warnings.append("tariff_energy_prorated")
+        return result
+    # Jediný doklad ze starších záloh zachovává dosavadní pravidla do obnovy.
     first = day(price["from"])
     last = day(price["to"]) if price.get("to") else end
     regulated_to = day(price["regulatory_to"])
@@ -406,7 +481,7 @@ def cost_evidence(place, start, end, through, energy, forecast):
     return result
 
 
-def own_outcome_from_energy(place, start, end, through, actual_mwh, future_mwh, today):
+def own_outcome_from_energy(place, start, end, through, actual_mwh, future_mwh, today, future_weights=None):
     """Ocení předem ověřené energetické vstupy vlastního modelu v MWh a Kč.
 
     Funkce nestanovuje metodu ani pokrytí měření: volající smí dodat MWh až
@@ -420,7 +495,7 @@ def own_outcome_from_energy(place, start, end, through, actual_mwh, future_mwh, 
     actual = decimal(actual_mwh, optional=True, nonnegative=True)
     future = decimal(future_mwh, optional=True, nonnegative=True)
     total = actual + future if actual is not None and future is not None else None
-    costs = cost_evidence(place, start, end, through, actual, total)
+    costs = cost_evidence(place, start, end, through, actual, total, future_weights)
     payments = forecast_payments(place, start, end, today)
     result = {
         "actual_mwh": actual,

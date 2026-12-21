@@ -13,6 +13,7 @@ from custom_components.mnd_tariff_accounting.core.backup import (
 )
 from custom_components.mnd_tariff_accounting.core.billing import (
     billing_view,
+    cost_evidence,
     fixed_cost,
     forecast_payments,
     own_outcome_from_energy,
@@ -23,6 +24,7 @@ from custom_components.mnd_tariff_accounting.core.mnd_documents import (
     current_price,
     invoice_from_text,
     tariff_from_text,
+    tariff_periods,
 )
 
 NOW = datetime(2026, 10, 16, 12, tzinfo=timezone.utc)
@@ -83,6 +85,45 @@ def place():
         "fixed_month": "36.30",
     }
     return p
+
+
+class TariffPeriodTests(unittest.TestCase):
+    """Syntetické sazby v Kč/MWh, nulový paušál a hranice o půlnoci."""
+
+    def setUp(self):
+        self.rows = [
+            ({"TYPE": "PRNOW", "CONT_DATE_FROM": "2026-01-01",
+              "PRICE_DATE_FROM": f"{year}-01-01", "PRICE_DATE_TO": f"{year}-12-31"},
+             {"from": f"{year}-01-01", "regulatory_to": f"{year+1}-01-01",
+              "verified": True, "variable_mwh": rate, "fixed_month": "0"})
+            for year, rate in ((2026, "100"), (2027, "200"))
+        ]
+        self.today = day("2026-12-31")
+        self.tomorrow = day("2027-01-01")
+
+    def test_select_active_and_split(self):
+        price = tariff_periods(self.rows[::-1], self.today)
+        self.assertEqual(price["variable_mwh"], "100")
+        self.assertEqual(tariff_periods(self.rows, self.tomorrow)["variable_mwh"], "200")
+        args = ({"price_evidence": price}, day("2026-12-30"), day("2027-01-02"),
+                self.today, Decimal(2), Decimal(6))
+        result = cost_evidence(*args, {self.today: 1, self.tomorrow: 3})
+        self.assertEqual(result["known_cost_czk"], 200)
+        self.assertEqual(result["forecast_cost_czk"], 900)
+        self.assertEqual(cost_evidence(*args)["forecast_cost_czk"], 800)
+        self.assertIn("tariff_energy_prorated", cost_evidence(*args)["warnings"])
+        price["periods"].pop()
+        self.assertIsNone(cost_evidence(*args)["forecast_cost_czk"])
+
+    def test_reject_gap_overlap_and_wrong_scope(self):
+        with self.assertRaisesRegex(DataError, "overlap"):
+            tariff_periods(self.rows * 2, self.today)
+        self.rows[0][0]["PRICE_DATE_TO"] = "2026-12-30"
+        with self.assertRaisesRegex(DataError, "gap"):
+            tariff_periods(self.rows, self.tomorrow)
+        self.rows[1][0]["TYPE"] = "PRFUT"
+        with self.assertRaisesRegex(DataError, "scope"):
+            tariff_periods(self.rows, self.today)
 
 
 class BillingTests(unittest.TestCase):

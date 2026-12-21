@@ -219,6 +219,9 @@ def _strict_own_billing_view(place_id, place, billing, measurement, now, zone):
     result.update(own_outcome_from_energy(
         place, start, end, today, actual_volume * factor / 1000,
         future_volume * factor / 1000, today,
+        # Dnešní váha zahrnuje jen zbývající část místního dne včetně změny času.
+        {day(row["from"]): row["m3"] if i else first_day * seconds_left / day_seconds
+         for i, row in enumerate(prediction["daily"])},
     ))
     if result["confirmed_invoice"]:
         return missing("confirmed_invoice")

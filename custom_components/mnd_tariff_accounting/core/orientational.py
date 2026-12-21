@@ -370,7 +370,11 @@ def orientational_view(place_id, place, billing, now, zone, linked):
         future_mwh = (future * factor / 1000).quantize(precision)
     except InvalidOperation as err:
         raise DataError("invalid_number") from err
-    result = own_outcome_from_energy(place, start, end, today, actual_mwh, future_mwh, today)
+    # Stejné denní váhy jako v součtu výše rozliší ceny před a po změně sazby.
+    weights = {today + timedelta(days=i): averages[(today + timedelta(days=i)).month]
+               for i in range((end - today).days)}
+    weights[today] *= fraction
+    result = own_outcome_from_energy(place, start, end, today, actual_mwh, future_mwh, today, weights)
     if result["balance_czk"] is None or result["confirmed_invoice"]:
         return None
     return {

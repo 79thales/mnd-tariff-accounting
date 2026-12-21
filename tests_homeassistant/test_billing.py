@@ -153,7 +153,10 @@ async def test_document_refresh_keeps_original_and_current_price_with_revision_c
     coordinator.portal.download_contract = AsyncMock(
         return_value=(tariff_text.encode(), "synthetic-tariff.pdf")
     )
-    with patch(PREFIX + "core.mnd_documents.pdf_text", side_effect=lambda value: value.decode()):
+    # Pevné datum udržuje syntetickou smlouvu aktivní i při běhu CI po roce 2026.
+    with patch(PREFIX + "coordinator.local_day", return_value=datetime(2026, 6, 1).date()), patch(
+        PREFIX + "core.mnd_documents.pdf_text", side_effect=lambda value: value.decode()
+    ):
         assert await coordinator._refresh_billing_documents(PLACE) == []
         assert await coordinator._refresh_billing_documents(PLACE) == []
     place = coordinator.repository.data["places"][PLACE]
